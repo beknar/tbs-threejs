@@ -4,6 +4,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, rename, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
+import { existsSync, readdirSync } from "node:fs";
+const local = fileURLToPath(new URL("./public/local/", import.meta.url));
 
 const directory = fileURLToPath(new URL("./examples/", import.meta.url));
 function recordings(server) {
@@ -84,6 +86,11 @@ function recordings(server) {
   });
 }
 export default defineConfig({
+  define: {
+    __LOCAL_MEDIA__: JSON.stringify(
+      existsSync(local) ? readdirSync(local) : [],
+    ),
+  },
   server: { watch: { ignored: ["**/examples/**"] } },
   plugins: [
     {

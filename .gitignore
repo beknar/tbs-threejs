@@ -2,3 +2,4 @@ node_modules/
 dist/
 
 .export/
+public/local/

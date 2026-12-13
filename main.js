@@ -1,4 +1,6 @@
 import * as T from "three";
+import { combat, Stamina } from "./combat.js";
+import { createSights } from "./sights.js";
 import { setupRecording } from "./recording.js";
 import * as audio from "./audio.js";
 import { agent, creature } from "./models.js";
@@ -42,6 +44,25 @@ const world = city(scene),
 scene.add(player);
 scene.add(sun.target);
 const fx = effects(scene, player.muzzle);
+let stamina = new Stamina();
+let clearedIn = 0;
+const battle = combat(scene, world, fx, p, camera, (amount) => {
+  if (state !== "playing") return;
+  hp = Math.max(0, hp - amount);
+  damage = 0.4;
+  audio.injured();
+  if (!hp) show("lost");
+});
+const sights = createSights(player.sights);
+let aiming = false,
+  walking = false,
+  rightHeld = false,
+  focus = 0;
+function dropAim() {
+  aiming = false;
+  focus = 0;
+  player.visible = true;
+}
 let vertical = 0,
   orbit = false,
   spin = 0,
@@ -75,6 +96,7 @@ let exploring = false,
   recoil = 0,
   pressed = false;
 function equip(name) {
+  dropAim();
   if (weapon) {
     inventory[weapon].ammo = ammo;
     inventory[weapon].reserve = reserve;
@@ -96,7 +118,12 @@ function command(code) {
   if (code === "KeyE") action = true;
 }
 function show(status) {
-  audio.mission(status);
+  rightHeld = false;
+  dropAim();
+  audio.mission(
+    status,
+    exploring ? "roam.mp3" : phase ? "battle10.mp3" : "battle8.mp3",
+  );
   state = status;
   down = pressed = false;
   const titles = {
@@ -123,16 +150,22 @@ function show(status) {
     titles[status] +
     "</strong><em>" +
     labels[status] +
-    "　 ·　 CLICK / A</em><p>WASD / L move　 Mouse / R look　 Click / RT fire　 R / X reload<br>Shift / LS sprint　 Space / A jump　 Hold C / LB to orbit<br>1 / 2 or Y switch　 H / B holster or draw　 E / RB lift<br>F / Back · " +
+    "　 ·　 CLICK / A</em><p>WASD / L move　 Mouse / R look　 Click / RT fire　 R / X reload<br>Hold right mouse / LT to aim down sights<br>Shift / LS sprint　 Space / A jump　 Hold C / LB to orbit<br>1 / 2 or Y switch　 H / B holster or draw　 E / RB lift<br>F / Back · " +
     (exploring ? "Return to contracts" : "Explore without enemies") +
     "</p>";
 }
-function reset(n) {
+function reset(n, keepBodies = false) {
+  clearedIn = 0;
+  battle.clear(keepBodies);
+  stamina = new Stamina();
   exploring = false;
   phase = n;
   vertical = spin = tilt = 0;
   orbit = jump = false;
-  for (const e of enemies) scene.remove(e);
+  for (const e of enemies) {
+    battle.detach(e);
+    scene.remove(e);
+  }
   enemies.length = 0;
   p.set(0, 0, 11);
   yaw = pitch = cool = reload = damage = hit = 0;
@@ -169,6 +202,7 @@ function reset(n) {
       type
     ];
     e.delay = 1;
+    battle.attach(e, enemies.length);
     enemies.push(e);
     scene.add(e);
   }
@@ -176,11 +210,16 @@ function reset(n) {
 }
 reset(0);
 function toggleExplore(mouse) {
+  clearedIn = 0;
   if (exploring) {
     reset(0);
     return;
   }
-  for (const e of enemies) scene.remove(e);
+  for (const e of enemies) {
+    battle.detach(e);
+    scene.remove(e);
+  }
+  battle.clear(true);
   enemies.length = 0;
   exploring = true;
   equip(null);
@@ -195,13 +234,21 @@ function start(mouse) {
   if (mouse) document.body.requestPointerLock();
 }
 window.onmousedown = (e) => {
+  if (e.button === 2 && state === "playing") {
+    rightHeld = true;
+    return;
+  }
   if (e.button !== 0) return;
   audio.unlock();
   if (state !== "playing") start(true);
   else if (document.pointerLockElement) down = pressed = true;
   else document.body.requestPointerLock();
 };
-window.onmouseup = () => (down = false);
+window.oncontextmenu = (e) => e.preventDefault();
+window.onmouseup = (e) => {
+  if (e.button === 0) down = false;
+  if (e.button === 2) rightHeld = false;
+};
 document.onpointerlockchange = () => {
   if (!document.pointerLockElement && state === "playing") show("paused");
 };
@@ -229,8 +276,9 @@ window.onmousemove = (e) => {
       tilt = T.MathUtils.clamp(tilt - e.movementY * 0.004, -1.3, 0.24);
       return;
     }
-    yaw -= e.movementX * 0.002;
-    pitch = T.MathUtils.clamp(pitch - e.movementY * 0.002, -0.7, 0.65);
+    const sensitivity = aiming ? 0.001 : 0.002;
+    yaw -= e.movementX * sensitivity;
+    pitch = T.MathUtils.clamp(pitch - e.movementY * sensitivity, -0.7, 0.65);
   }
 };
 function move(pos, x, z) {
@@ -250,12 +298,18 @@ function move(pos, x, z) {
 }
 function view() {
   player.rotation.y = yaw;
+  const fov = 51 - focus * (weapon === "pistol" ? 12 : 19);
+  if (camera.fov !== fov) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+  player.visible = !aiming;
   camera.rotation.set(orbit ? tilt : pitch, orbit ? yaw + spin : yaw, 0, "YXZ");
   camera.position
     .set(
       orbit ? 0 : Math.min(0.73, camera.aspect * 0.48),
       0,
-      orbit ? 3.2 : 1.78,
+      orbit ? 3.2 : aiming ? 0 : 1.78,
     )
     .applyQuaternion(camera.quaternion)
     .add(p);
@@ -272,7 +326,8 @@ function shoot() {
   cool = weapon === "pistol" ? 0.32 : 0.112;
   recoil = weapon === "pistol" ? 0.27 : 0;
   ammo--;
-  fx.fire();
+  if (aiming) sights.fire(weapon);
+  else fx.fire();
   audio.shot(weapon);
   for (const enemy of enemies) enemy.updateMatrixWorld(true);
   ray.setFromCamera(center, camera);
@@ -287,16 +342,16 @@ function shoot() {
   audio.enemy(target.health <= power ? "death" : "hit", target, p, yaw);
   fx.impact(result.point, ["construct", "drone"].includes(target.type));
   if ((target.health -= power) <= 0) {
-    scene.remove(target);
+    battle.kill(target);
     enemies.splice(enemies.indexOf(target), 1);
     if (!enemies.length) {
-      if (phase) show("won");
-      else reset(1);
+      battle.clear(true);
+      clearedIn = target.type === "monster" ? 2.7 : 1.4;
     }
   }
 }
 function tick(dt) {
-  const pad = Array.from(navigator.getGamepads()).find(Boolean);
+  const pad = Array.from(navigator.getGamepads?.() ?? []).find(Boolean);
   const button = (i) => pad?.buttons[i]?.pressed,
     axis = (i) => (Math.abs(pad?.axes[i]) > 0.16 ? pad.axes[i] : 0);
   const a = button(0);
@@ -309,7 +364,16 @@ function tick(dt) {
     else start(false);
   }
   previous = a;
+  if (state !== "paused") battle.settle(dt);
   if (state !== "playing") return;
+  if (clearedIn > 0) {
+    clearedIn -= dt;
+    if (clearedIn <= 0) {
+      if (phase) show("won");
+      else reset(1, true);
+    }
+    return;
+  }
   time += dt;
   for (const [index, code] of [
     [3, lastWeapon === "pistol" ? "Digit1" : "Digit2"],
@@ -324,13 +388,16 @@ function tick(dt) {
   world.sites.update(p, dt, action);
   action = false;
   orbit = keys.has("KeyC") || !!button(4);
+  aiming = !!weapon && !orbit && reload <= 0 && (rightHeld || !!button(6));
+  focus = T.MathUtils.damp(focus, aiming ? 1 : 0, 22, dt);
   if (orbit) {
     spin -= axis(2) * dt * 3;
     tilt = T.MathUtils.clamp(tilt - axis(3) * dt * 2, -1.3, 0.24);
   } else {
     spin = tilt = 0;
-    yaw -= axis(2) * dt * 2.4;
-    pitch = T.MathUtils.clamp(pitch - axis(3) * dt * 1.7, -0.7, 0.65);
+    const look = dt * (aiming ? 0.5 : 1);
+    yaw -= axis(2) * look * 2.4;
+    pitch = T.MathUtils.clamp(pitch - axis(3) * look * 1.7, -0.7, 0.65);
   }
   const v = new T.Vector3(
     keys.has("KeyD") - keys.has("KeyA") + axis(0),
@@ -339,8 +406,12 @@ function tick(dt) {
   )
     .clampLength(0, 1)
     .applyAxisAngle(new T.Vector3(0, 1, 0), yaw);
-  const run = keys.has("ShiftLeft") || keys.has("ShiftRight") || button(10);
-  const step = dt * (run ? 8 : 3.6);
+  const run =
+    !stamina.exhausted &&
+    v.lengthSq() > 0.01 &&
+    !aiming &&
+    (keys.has("ShiftLeft") || keys.has("ShiftRight") || button(10));
+  const step = dt * (aiming ? 2 : run ? 8 : 3.6);
   const before = p.clone();
   if (!wasRiding && !world.sites.riding) {
     const grounded = vertical === 0;
@@ -359,9 +430,14 @@ function tick(dt) {
       !grounded && !vertical,
     );
   } else vertical = 0;
+  stamina.update(
+    dt,
+    run && Math.hypot(p.x - before.x, p.z - before.z) > 0.0001,
+  );
   jump = false;
   const locomotion =
     v.length() > 0.05 && !world.sites.riding ? (run ? "run" : "walk") : "idle";
+  walking = Math.hypot(p.x - before.x, p.z - before.z) > 0.0001 && !vertical;
   recoil = Math.max(0, recoil - dt);
   const animation = !weapon
     ? locomotion + ".001"
@@ -409,6 +485,8 @@ function tick(dt) {
   trigger = firing;
   pressed = false;
   if (state !== "playing") return;
+  battle.advance(dt);
+  if (state !== "playing") return;
   for (const e of enemies) {
     const d = p.clone().sub(e.position);
     d.y = 0;
@@ -423,53 +501,35 @@ function tick(dt) {
     e.stun = Math.max(0, e.stun - dt);
     e.rotation.order = "YXZ";
     e.rotation.x = -0.18 * Math.sin((Math.PI * e.stun) / 0.32);
-    if (e.stun) {
-      move(e.position, -d.x * dt, -d.z * dt);
-      e.animate?.("hit", dt);
-      continue;
-    }
-    e.animate?.(range > 1.75 ? "walk" : "attack", dt);
-    if (range > 1.75) {
-      const step = dt * e.speed;
-      move(e.position, d.x * step, d.z * step);
-      if (e.type !== "drone") e.position.y = world.sites.floor(e.position);
-    } else {
-      if (
-        Math.abs(p.y - e.position.y) > 2.3 ||
-        world.clip(
-          e.position.clone().add(new T.Vector3(0, 1, 0)),
-          p.clone().add(new T.Vector3(0, 1, 0)),
-        )
-      )
-        continue;
-      e.delay -= dt;
-      if (e.delay <= 0) {
-        audio.enemy("attack", e, p, yaw);
-        hp = Math.max(0, hp - (e.type === "monster" ? 26 : 14));
-        damage = 0.4;
-        e.delay = 1;
-        if (!hp) {
-          show("lost");
-          return;
-        }
-      }
-    }
+    battle.update(e, dt, range, d, move, yaw);
+    if (state !== "playing") return;
   }
 }
 const ctx = $("radar").getContext("2d");
 function hud() {
+  battle.hud(enemies, state === "playing");
+  $("stamina").value = stamina.value;
+  $("stamina").classList.toggle("tired", stamina.exhausted);
+  $("energy").textContent =
+    (stamina.exhausted ? "RECOVERING" : "STAMINA") +
+    "  " +
+    Math.ceil(stamina.value) +
+    "%";
   $("sound").textContent = audio.label();
   document.getElementById("reserve").textContent = reserve;
   $("hp").textContent = $("life").value = hp;
   $("ammo").textContent = reload > 0 ? "↻" : ammo;
   $("objective").textContent = exploring
     ? "Blue entrances · Explore"
-    : state === "won"
-      ? "Contracts complete"
-      : enemies.length + " hostiles remaining";
+    : clearedIn > 0
+      ? "Area clear"
+      : state === "won"
+        ? "Contracts complete"
+        : enemies.length + " hostiles remaining";
   $("hurt").style.opacity = Math.max(0, damage * 2);
   $("aim").style.borderColor = hit > 0 ? "white" : "";
   $("aim").hidden = orbit || !weapon;
+  $("aim").classList.toggle("ads", aiming);
   $("rounds").hidden = !weapon;
   $("weapon").textContent =
     weapon === "pistol"
@@ -504,7 +564,7 @@ world.vehicles.update(0, 0, p, enemies);
 world.sites.update(p, 0, false);
 let last = performance.now();
 renderer.setAnimationLoop((now) => {
-  const dt = Math.min(0.05, (now - last) / 1000);
+  const dt = T.MathUtils.clamp((now - last) / 1000, 0, 0.05);
   fx.update(dt);
   tick(dt);
   last = now;
@@ -512,5 +572,6 @@ renderer.setAnimationLoop((now) => {
   hud();
   world.update(p);
   renderer.render(scene, camera);
+  sights.render(renderer, camera, aiming ? weapon : null, dt, walking);
   recordFrame(now);
 });

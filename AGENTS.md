@@ -15,6 +15,8 @@ Review the JPG and MP4 in examples/ before changing the look. Preserve those fil
 
 ## Development
 
+For the local first-person pistol grip, run `export_hands.py` in the source Unreal project and then `python pack_hands.py` with FFmpeg available. Restart Vite or rebuild after adding the assets in `public/local/`. Keep these files out of Git.
+
 Use 1 / 2 or Y to change weapons and H or B to holster or draw. F or Back at a briefing toggles free roam. Use E or RB inside a lift. Check both floors, doorways, stairs, traffic lights, collision and per-weapon ammunition when changing the world.
 
 The expansion uses the original Unreal project. Run `export_expansion.py`, `export_details.py` and `export_office.py` as Unreal Python scripts in that order for a fresh export. Convert the intermediate TGA files in `.export/` to 1024-pixel-wide JPG files under `public/kit/` and copy the two ThirdPerson GLBs there. Run `retarget_pistol.py` in Blender 5.1 against the original TBC rig and copy `.export/agent.glb` to `public/models/warrior3.glb`. These tools are optional when using the bundled assets.
