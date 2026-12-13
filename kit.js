@@ -1,4 +1,5 @@
 import * as T from "three";
+import { localMedia } from "./media.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 const gltf = new GLTFLoader(),
@@ -46,12 +47,19 @@ await Promise.all(
     "monitor",
     "ThirdPersonIdle",
     "ThirdPersonWalk",
+    ...["ThirdPersonRun", "MM_Death_Back_01", "MM_Death_Front_01"].filter((k) =>
+      localMedia(k + ".glb"),
+    ),
   ].map(async (name) => {
-    const asset = await gltf.loadAsync("/kit/" + name + ".glb");
+    const asset = await gltf.loadAsync(
+      localMedia(name + ".glb") ?? "/kit/" + name + ".glb",
+    );
     if (asset.animations.length) {
       const clip = asset.animations[0];
       clip.tracks = clip.tracks.filter(
-        (t) => t.name.endsWith(".quaternion") && !t.name.startsWith("root."),
+        (t) =>
+          (t.name.endsWith(".quaternion") && !t.name.startsWith("root.")) ||
+          (name.includes("Death") && t.name === "pelvis.position"),
       );
       assets[name] = clip;
       return;
@@ -120,7 +128,14 @@ export function opponent(type) {
   model.position.y = -b.min.y * factor - (type === "drone" ? 0.22 : 0);
   if (type === "drone") return g;
   const mixer = new T.AnimationMixer(model);
-  const actions = ["ThirdPersonIdle", "ThirdPersonWalk"].map((key) => {
+  const death = type === "alien" ? "MM_Death_Front_01" : "MM_Death_Back_01";
+  const actions = [
+    "ThirdPersonIdle",
+    "ThirdPersonWalk",
+    "ThirdPersonRun",
+    death,
+  ].map((key) => {
+    if (!assets[key]) return null;
     const clip = assets[key].clone();
     clip.tracks = clip.tracks.filter((t) =>
       model.getObjectByName(t.name.split(".")[0]),
@@ -128,8 +143,31 @@ export function opponent(type) {
     return mixer.clipAction(clip);
   });
   let current;
+  if (actions[3])
+    g.death = () => {
+      current?.fadeOut(0.12);
+      const action = actions[3];
+      action.clampWhenFinished = true;
+      action.reset().setLoop(T.LoopOnce, 1).fadeIn(0.12).play();
+      let falling = false;
+      return {
+        duration: action.getClip().duration,
+        update(dt) {
+          // Release the bent-over stagger into a relaxed pose during the fall.
+          if (!falling && action.time > 0.38) {
+            falling = true;
+            actions[0].reset().fadeIn(0.48).play();
+            action.fadeOut(0.48);
+          }
+          mixer.update(dt);
+        },
+      };
+    };
   g.animate = (name, dt) => {
-    const action = actions[Number(name === "walk")];
+    const action =
+      name === "run"
+        ? (actions[2] ?? actions[1])
+        : actions[Number(name === "walk")];
     if (current !== action) {
       current?.fadeOut(0.15);
       action.reset().fadeIn(0.15).play();

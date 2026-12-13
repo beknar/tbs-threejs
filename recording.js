@@ -1,6 +1,14 @@
 import { recordingTrack } from "./audio.js";
 
 export function setupRecording(game) {
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+  const webm = "video/webm;codecs=vp8,opus";
+  const supported = (type) => window.MediaRecorder?.isTypeSupported(type);
+  const mimeType = (local ? [webm] : [])
+    .concat(["video/mp4;codecs=avc1.420028,mp4a.40.2", "video/mp4", webm])
+    .find(supported);
+  const upload = local && mimeType === webm;
+  const format = upload || mimeType?.startsWith("video/mp4") ? "MP4" : "WebM";
   const button = document.querySelector("#record"),
     message = document.querySelector("#recordStatus");
   const canvas = document.createElement("canvas"),
@@ -29,7 +37,13 @@ export function setupRecording(game) {
       ctx.strokeStyle = "#ff827d";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(innerWidth / 2, innerHeight / 2, 19, 0, Math.PI * 2);
+      ctx.arc(
+        innerWidth / 2,
+        innerHeight / 2,
+        document.querySelector("#aim").classList.contains("ads") ? 3 : 19,
+        0,
+        Math.PI * 2,
+      );
       ctx.stroke();
       ctx.fillStyle = "white";
       ctx.fillRect(innerWidth / 2 - 2, innerHeight / 2 - 2, 4, 4);
@@ -60,15 +74,29 @@ export function setupRecording(game) {
   }
   function finish() {
     button.disabled = true;
-    button.textContent = "Saving MP4…";
+    button.textContent = "Saving " + format + "…";
     recorder.stop();
   }
   function reset() {
     recorder?.stream.getTracks().forEach((track) => track.stop());
     recorder = null;
     button.disabled = false;
-    button.textContent = "● Record MP4 · F8";
+    button.textContent = "● Record " + format + " · F8";
     button.setAttribute("aria-pressed", "false");
+  }
+  function download(blob) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    const stamp = new Date().toISOString().replaceAll(":", "-");
+    link.download =
+      "gameplay-" +
+      stamp +
+      (blob.type.startsWith("video/mp4") ? ".mp4" : ".webm");
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+    notify("Downloading " + link.download);
   }
   function toggle() {
     if (button.disabled) return;
@@ -76,14 +104,14 @@ export function setupRecording(game) {
       finish();
       return;
     }
+    let stream;
     try {
-      const mimeType = "video/webm;codecs=vp8,opus";
-      if (!window.MediaRecorder || !MediaRecorder.isTypeSupported(mimeType))
-        throw Error("Recording requires a WebM-capable browser");
+      if (!mimeType || !canvas.captureStream)
+        throw Error("This browser does not support game recording.");
       const scale = Math.min(1, 1920 / game.width, 1080 / game.height);
-      canvas.width = Math.round(game.width * scale);
-      canvas.height = Math.round(game.height * scale);
-      const stream = canvas.captureStream(30);
+      canvas.width = 2 * Math.round((game.width * scale) / 2);
+      canvas.height = 2 * Math.round((game.height * scale) / 2);
+      stream = canvas.captureStream(30);
       stream.addTrack(recordingTrack());
       const chunks = [];
       let bytes = 0,
@@ -100,11 +128,13 @@ export function setupRecording(game) {
       };
       recorder.onerror = () => (failed = true);
       recorder.onstop = async () => {
+        const blob = new Blob(chunks, { type: mimeType.split(";")[0] });
         try {
           if (failed || !bytes) throw Error("No recording captured");
+          if (!upload) return download(blob);
           const response = await fetch("/api/record", {
             method: "POST",
-            body: new Blob(chunks, { type: "video/webm" }),
+            body: blob,
           });
           const path = await response.text();
           if (!response.ok || !path.startsWith("examples/"))
@@ -115,7 +145,8 @@ export function setupRecording(game) {
             );
           notify("Saved " + path);
         } catch (e) {
-          notify(e.message);
+          if (upload && !failed && bytes) download(blob);
+          else notify(e.message);
         } finally {
           reset();
         }
@@ -127,10 +158,12 @@ export function setupRecording(game) {
       button.textContent = "■ Stop · F8";
       message.textContent = "";
     } catch (e) {
+      stream?.getTracks().forEach((track) => track.stop());
       reset();
       notify(e.message);
     }
   }
+  reset();
   button.onmousedown = (e) => e.stopPropagation();
   button.onclick = () => {
     button.blur();

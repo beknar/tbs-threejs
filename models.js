@@ -19,6 +19,17 @@ function character(asset, height) {
     asset.animations.map((clip) => [clip.name, mixer.clipAction(clip)]),
   );
   let current;
+  if (actions.has("dead"))
+    root.death = () => {
+      current?.fadeOut(0.1);
+      const action = actions.get("dead");
+      action.clampWhenFinished = true;
+      action.reset().setLoop(T.LoopOnce, 1).fadeIn(0.1).play();
+      return {
+        duration: action.getClip().duration,
+        update: (dt) => mixer.update(dt),
+      };
+    };
   root.animate = (name, dt) => {
     const action = actions.get(name);
     if (current !== action) {
@@ -65,6 +76,7 @@ export function agent() {
   pistol.position.set(-0.005, 0.035, -0.014);
   pistol.scale.setScalar(0.64);
   root.getObjectByName("hand_r").add(pistol);
+  root.sights = { rifle: gun.clone(), pistol: pistol.clone() };
   root.muzzle = new T.Object3D();
   root.equip = (weapon) => {
     gun.visible = weapon === "rifle";

@@ -1,3 +1,4 @@
+import { localMedia } from "./media.js";
 // One audio graph for the mission, with separate music and effects levels.
 const samples = {
   walk0: "Player_Step_01",
@@ -45,9 +46,9 @@ export function unlock() {
         .then((b) => buffers.set(name, b))
         .catch(console.warn);
     }
-    const track = new Audio("/audio/combat.mp3");
+    const track = new Audio();
     track.loop = true;
-    track.volume = 0.16;
+    track.volume = 0.21;
     music = track;
     ctx.createMediaElementSource(track).connect(master);
   }
@@ -112,11 +113,14 @@ function pulse(type, hz, end, length, volume, delay = 0, pan = 0) {
   source.start(t);
   source.stop(t + length);
 }
-export function mission(status) {
+export function mission(status, track) {
   active = status === "playing";
   if (!ctx) return;
-  if (active) music.play().catch(() => {});
-  else music.pause();
+  if (active) {
+    const path = localMedia(track) ?? "/audio/combat.mp3";
+    if (music.getAttribute("src") !== path) music.src = path;
+    music.play().catch(() => {});
+  } else music.pause();
   if (status === "lost") sample("death", 0.75);
   if (["playing", "next", "won", "empty"].includes(status)) {
     const notes =
@@ -164,7 +168,6 @@ export function enemy(event, e, player, yaw) {
   const pan = (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / Math.max(1, dist);
   const level = Math.min(1, 10 / Math.max(1, dist));
   const machine = ["construct", "drone"].includes(e.type);
-  if (event === "attack") sample("hurt", 0.6);
   if (machine) {
     const hz = e.type === "drone" ? 1650 : 720;
     pulse(
@@ -191,4 +194,18 @@ export function enemy(event, e, player, yaw) {
 }
 export function roar() {
   sample("roar", 0.42);
+}
+export function ranged(kind, source, player, yaw) {
+  const dx = source.x - player.x,
+    dz = source.z - player.z;
+  const distance = Math.max(1, Math.hypot(dx, dz));
+  const pan = (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / distance;
+  const level = Math.min(1, 12 / distance);
+  if (kind === "bolt") pulse("sawtooth", 1400, 95, 0.34, 0.13 * level, 0, pan);
+  if (kind === "fire") pulse("noise", 550, 120, 0.68, 0.65 * level, 0, pan);
+  if (kind === "blade") sample("jump", 0.7 * level, pan, 1.35);
+  if (kind === "round") pulse("noise", 6500, 450, 0.24, 0.45 * level, 0, pan);
+}
+export function injured() {
+  sample("hurt", 0.6);
 }

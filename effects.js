@@ -42,6 +42,19 @@ export function effects(scene, muzzle) {
     Object.assign(s, { size, duration, life: duration, gravity });
   }
   return {
+    trail(start, end, color, size) {
+      for (let i = 0; i < 5; i++) {
+        spawn(
+          start.clone().lerp(end, i / 5),
+          color,
+          size,
+          0.15 + Math.random() * 0.1,
+          0,
+          new T.Vector3(0, 0.25, 0),
+          true,
+        );
+      }
+    },
     fire() {
       const pos = muzzle.getWorldPosition(new T.Vector3()),
         dir = muzzle.getWorldDirection(new T.Vector3());

@@ -1,5 +1,6 @@
 import * as T from "three";
 import { furniture } from "./kit.js";
+import { surface, tile, paint, ceiling, wood, brick } from "./finishes.js";
 
 const v = (x, y, z) => new T.Vector3(x, y, z);
 export const bounds = (x, y, z, w, h, d) =>
@@ -15,12 +16,32 @@ export function buildings(scene, box, glass, facade) {
     local = [],
     sites = [],
     pool = [];
-  const wall = 0xc4c8c3,
+  const wall = paint,
     trim = 0x19344b,
     blue = 0x29b6dc;
   function solid(layer, x, y, z, w, h, d, color) {
     local.push({ layer, box: bounds(x, y, z, w, h, d) });
-    if (color !== undefined) box(interiors, color, x, y, z, w, h, d);
+    if (color === undefined) return;
+    const material =
+      layer === "slab"
+        ? y > 7
+          ? ceiling
+          : tile
+        : layer === "shaft" || layer === "rail"
+          ? brick
+          : color;
+    const mesh = box(interiors, material, x, y, z, w, h, d);
+    if (material.isMaterial) surface(mesh, material);
+    if (layer === "partition") {
+      const base = y - h / 2;
+      box(interiors, trim, x, base + 0.22, z, w + 0.045, 0.24, d + 0.045);
+      box(interiors, trim, x, base + 3.65, z, w + 0.045, 0.12, d + 0.045);
+      surface(
+        box(interiors, wood, x, base + 0.82, z, w + 0.02, 0.96, d + 0.02),
+        wood,
+      );
+      box(interiors, 0x524634, x, base + 1.32, z, w + 0.055, 0.04, d + 0.055);
+    }
   }
   function label(text, x, y, z, angle = 0) {
     const c = document.createElement("canvas");
@@ -48,8 +69,32 @@ export function buildings(scene, box, glass, facade) {
     obj.position.set(x, y, z);
     obj.rotation.y = angle;
     interiors.add(obj);
-    local.push({ layer: "furniture", box: new T.Box3().setFromObject(obj) });
+    const bounds = new T.Box3().setFromObject(obj);
+    local.push({ layer: "furniture", box: bounds });
+    if (name !== "monitor") {
+      const size = bounds.getSize(new T.Vector3());
+      const shade = new T.Mesh(shadowPlane, contact);
+      shade.rotation.x = -Math.PI / 2;
+      shade.scale.set(size.x * 1.5 + 0.3, size.z * 1.5 + 0.3, 1);
+      shade.position.set(x, y + 0.004, z);
+      interiors.add(shade);
+    }
   }
+  const shadowPlane = new T.PlaneGeometry();
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 96;
+  const context = canvas.getContext("2d");
+  const gradient = context.createRadialGradient(48, 48, 0, 48, 48, 48);
+  gradient.addColorStop(0, "#130e0b99");
+  gradient.addColorStop(0.55, "#130e0b55");
+  gradient.addColorStop(1, "#130e0b00");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 96, 96);
+  const contact = new T.MeshBasicMaterial({
+    map: new T.CanvasTexture(canvas),
+    transparent: true,
+    depthWrite: false,
+  });
   for (const s of [-1, 1]) {
     for (const a of [-1, 1]) {
       solid("shell", s * 10, 4, a * 17.8, 16, 8, 0.4);
@@ -72,7 +117,7 @@ export function buildings(scene, box, glass, facade) {
   solid("shaft", 4, 4, 1.72, 3.5, 8, 0.2, trim);
   solid("rail", -3, 4.5, -5, 4, 1, 0.12, trim);
   solid("slab", 0, 8, 0, 36, 0.24, 36, 0xa8b2be);
-  box(interiors, 0x9aa5aa, 0, 0.06, 0, 35.5, 0.12, 35.5);
+  surface(box(interiors, tile, 0, 0.06, 0, 35.5, 0.12, 35.5), tile);
   for (let i = 0; i < 20; i++) {
     const h = (i + 1) * 0.2;
     solid("step", -3, h / 2, -4.75 + i * 0.5, 3.6, h, 0.5);
@@ -107,7 +152,10 @@ export function buildings(scene, box, glass, facade) {
         ])
           solid("partition", s * offset, y + 2, a * 2, len, 4, 0.24, wall);
         box(interiors, trim, s * 7.82, y + 2.5, a * 8, 0.32, 0.14, 3.4);
-        box(interiors, 0x43667a, s * 12.5, y + 0.135, a * 9, 8, 0.025, 11);
+        surface(
+          box(interiors, wood, s * 12.5, y + 0.135, a * 9, 8, 0.025, 11),
+          wood,
+        );
       }
     }
     furnish("table", 12.7, y + 0.15, 10);
@@ -154,13 +202,26 @@ export function buildings(scene, box, glass, facade) {
     box(facade, blue, x + a * 18.05, 3.1, z, 0.4, 0.22, 4.4);
     box(facade, blue, x, 3.1, z + b * 18.05, 4.4, 0.22, 0.4);
   }
+  // Only light nearby fixtures. Keep a fixed light count as the player moves.
+  const fixtures = Array.from({ length: 4 }, () => {
+    const lamp = new T.PointLight(0xffeed6, 0, 10, 2);
+    scene.add(lamp);
+    return lamp;
+  });
   let ride = null;
   function update(p, dt, use) {
+    const nearby = [];
     let count = 0;
     for (const site of sites) {
       const x = p.x - site.x,
         z = p.z - site.z;
       if (Math.abs(x) > 25 || Math.abs(z) > 25) continue;
+      for (const dx of [-12, 0, 12])
+        for (const dz of [-11, 0, 11]) {
+          const position = v(site.x + dx, p.y > 3.65 ? 7.5 : 3.5, site.z + dz);
+          const distance = position.distanceTo(p);
+          if (distance < 10) nearby.push({ position, distance });
+        }
       if (!pool[count]) {
         const room = interiors.clone();
         box(room, 0x8297a0, 4, 0, 0, 3.3, 0.2, 3.3);
@@ -192,6 +253,14 @@ export function buildings(scene, box, glass, facade) {
         if (ride.t === 1) ride = null;
       }
     }
+    nearby.sort((a, b) => a.distance - b.distance);
+    fixtures.forEach((lamp, i) => {
+      const fixture = nearby[i];
+      if (fixture) lamp.position.copy(fixture.position);
+      lamp.intensity = fixture
+        ? 24 * (1 - T.MathUtils.smoothstep(fixture.distance, 6, 10))
+        : 0;
+    });
     for (let i = count; i < pool.length; i++) pool[i].visible = false;
   }
   function floor(p) {

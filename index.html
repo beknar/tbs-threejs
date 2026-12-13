@@ -65,6 +65,21 @@
       meter::-webkit-meter-optimum-value {
         background: #41c7ff;
       }
+      #stamina {
+        accent-color: #79f6bb;
+        margin-bottom: 5px;
+      }
+      #stamina::-webkit-meter-optimum-value {
+        background: #79f6bb;
+      }
+      #stamina.tired::-webkit-meter-optimum-value {
+        background: #ffb146;
+      }
+      #energy {
+        color: #87efc4;
+        font-size: 11px;
+        letter-spacing: 1px;
+      }
       #radar {
         position: absolute;
         right: 3%;
@@ -124,6 +139,16 @@
       #aim:after {
         transform: rotate(90deg);
       }
+      #aim.ads {
+        width: 4px;
+        height: 4px;
+        border-width: 1px;
+        background: #ff5348;
+      }
+      #aim.ads:before,
+      #aim.ads:after {
+        display: none;
+      }
       #hurt {
         position: absolute;
         inset: 0;
@@ -171,6 +196,8 @@
   <body>
     <header>
       ϟ　<span id="hp"></span> / 120<meter max="120" id="life"></meter>
+      <div id="energy">STAMINA</div>
+      <meter id="stamina" aria-label="Stamina" max="100" value="100"></meter>
       <small id="sound"></small>
     </header>
     <canvas id="radar" width="320" height="320"></canvas>
