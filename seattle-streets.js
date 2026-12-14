@@ -59,13 +59,22 @@ export function streetPlan(data,batch,props,scene){
     },true);
   }
   function instances(geometry,color,positions){
-    const mesh=new T.InstancedMesh(geometry,new T.MeshStandardMaterial({color}),positions.length);
-    const transform=new T.Object3D();
-    positions.forEach(([x,y,z,r,h],i)=>{
-      transform.position.set(x,y,z);transform.scale.set(r,h,r);
-      transform.rotation.y=i*2.4;transform.updateMatrix();mesh.setMatrixAt(i,transform.matrix);
-    });
-    mesh.castShadow=mesh.receiveShadow=true;scene.add(mesh);
+    const material=new T.MeshStandardMaterial({color});
+    const cells=new Map();
+    for(const pos of positions){
+      const key=Math.floor(pos[0]/180)+","+Math.floor(pos[2]/180);
+      if(!cells.has(key))cells.set(key,[]);
+      cells.get(key).push(pos);
+    }
+    for(const cell of cells.values()){
+      const mesh=new T.InstancedMesh(geometry,material,cell.length);
+      const transform=new T.Object3D();
+      cell.forEach(([x,y,z,r,h],i)=>{
+        transform.position.set(x,y,z);transform.scale.set(r,h,r);
+        transform.rotation.y=i*2.4;transform.updateMatrix();mesh.setMatrixAt(i,transform.matrix);
+      });
+      mesh.castShadow=mesh.receiveShadow=true;scene.add(mesh);
+    }
   }
   instances(new T.CylinderGeometry(.1,.18,1,7),0x674d39,trees.map(([x,z])=>{
     props.push(solid(x,1.8,z,.36,3.6,.36,0,"tree"));

@@ -239,7 +239,7 @@ export function buildings(scene, box, plan, facade) {
     const nearby = [];
     for (const site of active) {
       const dist=Math.max(Math.abs(site.x-p.x)-site.w,Math.abs(site.z-p.z)-site.d);
-      site.interior.room.visible=dist<=24;
+      site.interior.room.visible=dist<=42;
       if(dist>56) {
         scene.remove(site.interior.room);
         site.interior.dispose();
@@ -250,7 +250,7 @@ export function buildings(scene, box, plan, facade) {
     for (const site of sites) {
       const x = p.x - site.x,
         z = p.z - site.z;
-      if (Math.abs(x) > site.w+24 || Math.abs(z) > site.d+24) continue;
+      if (Math.abs(x) > site.w+42 || Math.abs(z) > site.d+42) continue;
       for (const dx of [-12, 0, 12])
         for (const dz of [-11, 0, 11]) {
         const position = v(site.x + dx, Math.floor(p.y / 4) * 4 + 3.5, site.z + dz);

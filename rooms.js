@@ -114,7 +114,10 @@ export function floorPlan(site, box, label) {
         }
       }
     }
-    if (!base) place("reception",-4,y,d-4,Math.PI/2);
+    if (!base) {
+      place("reception",-4,y,d-4,Math.PI/2);
+      place("console",4,y,d-1.1,Math.PI);
+    }
   }
   return {model,solids,entries};
 }
