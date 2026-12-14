@@ -94,9 +94,21 @@ function shape(parent, geo, color, w, h, d) {
 const mint = 0x79f6bb;
 function meter() {
   const group = new T.Group();
-  shape(group, base, 0x12202c, 1.16, 0.094, 0.012);
-  group.fill = shape(group, base, mint, 1.1, 0.049, 0.014);
+  shape(group, base, 0x12202c, 1.16, 0.168, 0.012);
+  group.fill = shape(group, base, mint, 1.1, 0.028, 0.014);
+  group.fill.position.y = -0.026;
+  group.health = shape(group, base, 0xff5867, 1.1, 0.063, 0.014);
+  group.health.position.y = 0.034;
   return group;
+}
+// Resolve fractional power damage and update the meter before a lethal hit detaches it.
+export function damageEnemy(enemy, amount) {
+  const remaining = enemy.health - amount;
+  enemy.health = remaining < 1e-9 ? 0 : remaining;
+  const fill = enemy.bar.health;
+  fill.scale.x = 1.1 * (enemy.health / enemy.maxHealth);
+  fill.position.x = (fill.scale.x - 1.1) / 2;
+  return enemy.health === 0;
 }
 function projectile(spec) {
   const g = new T.Group();
@@ -126,6 +138,7 @@ export function combat(scene, world, fx, player, camera, hurt) {
     e.spec = attacks[e.type];
     e.cooldown = 1.2 + index * 0.62;
     e.charge = 0;
+    e.maxHealth = e.health;
     e.bar = meter();
     e.warning = shape(scene, sphere, e.spec.color, 0.01, 0.01, 0.01);
     e.warning.visible = false;

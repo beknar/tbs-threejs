@@ -7,6 +7,11 @@ import { opponent } from "./kit.js";
 const magic=[...spells,["Mana Swarm","Swarm",20,15,8.5],
   ["Mana Recharge Shield","Recharge",0,15,0,5],["Ablation Shield","Reflect",0,15,0,5],
   ["Misty Step","Teleport",0,15]];
+const medical=[
+  ["First Aid","Heal",24,5,42],
+  ["Regeneration","Regen",35,12,8,8],
+  ["Sedative","Sedate",18,4,0,6],
+];
 const strikes=[
   ["Straight Punch",7,23,1.2],["Side Kick",17,45,1.2],["Smashing Strike",27,63,1.6],
   ["Roundhouse Kick",37,80,1.6],["Chain Punch",47,96,2],["Rear Kick",57,111,2],
@@ -133,16 +138,42 @@ export function powers(scene,world,player,camera,enemies,battle,damage,heal){
     world.clip(eye,point);
     const corpses=battle.bodies.filter(b=>b.e.visible && b.e.position.distanceTo(p)<22);
     if(["Corpse","Raise"].includes(kind)&&!corpses.length){notice="No nearby corpses";until=clock+1;return}
-    const color=/Fire|Meteor|Smash/.test(name)?(name==="Dark Fire"?0x9f39ff:0xff6533):
+    if(kind==="Sedate" && (!target || ["drone","construct"].includes(target.type))){
+      notice=target?"Mechanical target immune":"Aim at a biological target";until=clock+1.5;return;
+    }
+    const color=list===medical?(kind==="Sedate"?0xbc85ff:0x54ffbd):/Fire|Meteor|Smash/.test(name)?(name==="Dark Fire"?0x9f39ff:0xff6533):
       /Frost|Blizzard|Lightning|Kick/.test(name)?0x63dfff:
       /Blood|Drain/.test(name)?0xff2255:/Plague|Curse/.test(name)?0xa1ff53:mage?0xad88ff:0xffd473;
     mana-=cost;cooldown.set(name,clock+cd);
     lock=clock+(mage?0.42:0.55);
     clip=anim??({Roll:"RollF",Dash:"Dash",Flash:"Dash",Leap:"Dash"})[kind];
     clipEnd=lock;
-    abilitySound(mage);world.crowd.alarm(p);
+    abilitySound(mage||list===medical);if(list!==medical)world.crowd.alarm(p);
     const hand=eye.clone().addScaledVector(flat,0.54);
     burst(hand,color,0.34);
+    if(list===medical){
+      const pulse=actor=>{
+        visual(ring,color,.65,(m,t)=>{
+          m.position.copy(actor.position);m.position.y+=.18+1.6*t;
+          m.rotation.x=Math.PI/2;m.scale.setScalar(.42+.17*Math.sin(t*Math.PI));
+        });
+      };
+      if(kind==="Heal"){heal(power);pulse(player)}
+      if(kind==="Regen"){
+        buffs.set(kind,{end:clock+seconds});
+        add(seconds,(_t,_age,step)=>heal(power*step));
+        repeat(seconds,1,()=>pulse(player));
+      }
+      if(kind==="Sedate"){
+        bolt(hand,()=>center(target),color,()=>{
+          if(!enemies.includes(target))return;
+          target.sedated=clock+seconds;
+          target.charge=0;
+          repeat(seconds,1,()=>{if(enemies.includes(target))pulse(target)});
+        });
+      }
+      return;
+    }
     if(kind==="Water")world.sites.waterWalk=seconds;
     if(kind==="Chi"||mage){
       for(const side of [-1,1])visual(ring,color,0.42,(mesh,t)=>{
@@ -245,14 +276,14 @@ export function powers(scene,world,player,camera,enemies,battle,damage,heal){
   return {
     reset(id){
       tasks.forEach(t=>t.dispose());tasks.length=0;cooldown.clear();buffs.clear();
-      list=[[],magic,martial][id];clock=chosen=lock=until=clipEnd=0;
+      list=[[],magic,martial,medical][id];clock=chosen=lock=until=clipEnd=0;
       mana=max=id===1?300:100;
     },
     cycle(d){if(list.length)chosen=(chosen+d+list.length)%list.length},
     cast,
     get clip(){return clock<clipEnd?clip:null},
     get active(){return clock<clipEnd},
-    speed(e){return e.slow>clock?0.55:1},
+    speed(e){return e.sedated>clock ? .18 : e.slow>clock ? .55 : 1},
     incoming(amount,e,hp){
       if(e?.frail>clock)amount*=0.65;
       if(ready("Dodge")||ready("Dispel")||ready("Veil")&&Math.random()<0.75)return 0;
@@ -279,7 +310,8 @@ export function powers(scene,world,player,camera,enemies,battle,damage,heal){
       const [name,,cost]=list[chosen],wait=(cooldown.get(name)??0)-clock;
       text.textContent=(until>clock?notice:name+" · "+cost+" MP")+
         (wait>0?" · "+wait.toFixed(1)+"s":"")+"　"+Math.floor(mana)+"/"+max+
-        " MP　·　Z/X or ◀ ▶　·　G / ↓ use";
+        " MP　·　Z/X or ◀ ▶　·　G / ↓ use"+
+        (ready("Regen")?" · REGEN "+Math.ceil(buffs.get("Regen").end-clock)+"s":"");
     }
   };
 }

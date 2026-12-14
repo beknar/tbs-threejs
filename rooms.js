@@ -1,3 +1,4 @@
+import { merchandise } from "./merchandise.js";
 import * as T from "three";
 
 import { furniture } from "./kit.js";
@@ -89,9 +90,11 @@ export function floorPlan(site, box, label) {
         } else if (shops) {
           for (let row=-span/2+3;row<span/2-1;row+=4) {
             if (Math.abs(row)<2) continue;
-            block(trim,cx,y+0.68,z+row,5.4,1.36,0.55);
-            for (const h of [0.42,0.9,1.38])
+            block(trim,cx,y+0.68,z+row,5.4,1.36,0.4);
+            for (const [tier,h] of [0.42,0.9,1.38].entries()) {
               block(wood,cx,y+h,z+row,5.6,0.06,0.9);
+              merchandise(model,type,site.seed+base+tier+Math.round(row),cx,y+h+.03,z+row,5.6,.9);
+            }
           }
           place("reception",s*10,y,z+3.5,Math.PI/2);
         } else if (type===0 && i===1) {

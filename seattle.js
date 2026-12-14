@@ -102,13 +102,18 @@ function shell(s,facades,roofs,props){
         const top=Math.min(s.pitch-.32,3.25), sill=[2,5,6,7].includes(s.type)?.32:.72;
         const span=(lo,hi,mat,color=tint)=>mat.wall(x,z,u,v,lo,hi,1,color);
         span(0,sill,masonry);
-        span(sill,top,facades[8],0xc2e6ee);
         span(top,s.pitch,masonry);
         if(levels>1)batch.wall(x,z,u,v,s.pitch,h,levels-1,tint);
         const count=Math.ceil(w/2.75);
+        // End each pane at the frame edges so no glass and metal share depth.
+        const strip=(batch,l,r,color)=>batch.wall(x+(u-x)*l,z+(v-z)*l,
+          x+(u-x)*r,z+(v-z)*r,sill,top,1,color);
+        let edge=0;
         for(let k=0;k<=count;k++){
           const l=Math.max(0,k/count-.065/w),r=Math.min(1,k/count+.065/w);
-          facades[9].wall(x+(u-x)*l,z+(v-z)*l,x+(u-x)*r,z+(v-z)*r,sill,top,1,0x283a42);
+          if(l>edge)strip(facades[8],edge,l,0xc2e6ee);
+          strip(facades[9],l,r,0x283a42);
+          edge=r;
         }
       }else batch.wall(x,z,u,v,y,y+h,levels,tint);
       props.push(solid((x+u)/2,y+h/2,(z+v)/2,w+.025,h,.21,a));

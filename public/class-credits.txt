@@ -3,3 +3,5 @@ via https://github.com/beknar/tbc-rust. Licensed under CC BY 4.0
 https://creativecommons.org/licenses/by/4.0/
 The browser game adapts these models for class selection and city gameplay.
 Spell and Chi statistics adapted from the source project's docs/classes.md.
+Medic SMG from Kenney Weapon Pack 1.0 (CC0), www.kenney.nl.
+Medic model supplied from the-hollow-city/examples/Medic.glb, adapted with retargeted Soldier animations.

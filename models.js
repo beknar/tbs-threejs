@@ -6,12 +6,15 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 
 const loader = new GLTFLoader();
-const [warrior, rifle, monster] = await Promise.all(
-  ["warrior3", "warrior-rifle", "dungeon-monster"].map((name) =>
+const [warrior, rifle, monster, medic, smgAsset] = await Promise.all(
+  ["warrior3", "warrior-rifle", "dungeon-monster", "medic", "smg"].map((name) =>
     loader.loadAsync("/models/" + name + ".glb"),
   ),
 );
 
+// The Medic GLB carries its own textures, retargeted clips and palm alignment.
+const {rotation,size}=medic.scene.userData.grip;
+medic.grip={rotation:new T.Quaternion().fromArray(rotation),size};
 const specialists = await Promise.all(["mage","martialartist3"].map(async name=>{
   const url=localMedia(name+".glb");
   if(!url) return null;
@@ -105,18 +108,28 @@ export function agent() {
   pistol.position.set(-0.005, 0.035, -0.014);
   pistol.scale.setScalar(0.64);
   root.getObjectByName("hand_r").add(pistol);
-  root.sights = { rifle: gun.clone(), pistol: pistol.clone() };
+  const smg=new T.Group();
+  const prop=smgAsset.scene;
+
+  prop.scale.set(.76,.76,1.12);
+  prop.position.set(0,-.135,.036);
+  smg.add(prop);
+  smg.quaternion.copy(gun.quaternion).premultiply(medic.grip.rotation);
+  smg.position.copy(gun.position).multiplyScalar(medic.grip.size).applyQuaternion(medic.grip.rotation);
+  smg.scale.copy(gun.scale);
+  root.sights = { rifle: gun.clone(), pistol: pistol.clone(), smg:smg.clone() };
   root.showSidearm = visible => {pistol.visible=visible};
   root.muzzle = new T.Object3D();
   root.equip = (weapon) => {
     gun.visible = weapon === "rifle";
     pistol.visible = weapon === "pistol";
-    const model = pistol.visible ? pistol : gun;
+    smg.visible = weapon === "smg";
+    const model = pistol.visible ? pistol : smg.visible ? smg : gun;
     model.add(root.muzzle);
     root.muzzle.position.set(
       0,
-      pistol.visible ? 0.05 : 0.084,
-      pistol.visible ? 0.15 : 0.49,
+      pistol.visible ? 0.05 : smg.visible ? .065 : 0.084,
+      pistol.visible ? 0.15 : smg.visible ? .29 : 0.49,
     );
   };
   const original = root.children[0];
@@ -128,13 +141,35 @@ export function agent() {
     root.add(body);
     return body;
   })];
-  const animateWarrior=root.animate;
+  const medicBody=character(medic,1.76);
+  medicBody.rotation.y=Math.PI;
+  medicBody.visible=false;
+  medicBody.getObjectByName("hand_r").add(smg);
+  bodies.push(medicBody);
+  root.add(medicBody);
+  // Keep the hands outside the wider coat when using the unarmed clips.
+  const arms=["l","r"].map(side=>{
+    const bone=medicBody.getObjectByName("upperarm_"+side);
+    return {bone,pose:bone.quaternion.clone(),axis:new T.Vector3(),rotation:new T.Quaternion()};
+  });
+  function animateMedic(name,dt){
+    for(const {bone,pose} of arms)bone.quaternion.copy(pose);
+    medicBody.animate(name.replace(/^smg_/,"rifle_"),dt);
+    arms.forEach(({bone,pose,axis,rotation},i)=>{
+      pose.copy(bone.quaternion);
+      if(!name.endsWith(".001"))return;
+      bone.parent.getWorldQuaternion(rotation).invert();
+      axis.set(0,0,1).applyQuaternion(root.quaternion).applyQuaternion(rotation);
+      bone.quaternion.premultiply(rotation.setFromAxisAngle(axis,i ? .115 : -.115));
+    });
+  }
+  const animateSoldier=root.animate;
   const grip = { position: pistol.position.clone(), quaternion: pistol.quaternion.clone() };
   root.available=bodies.map(Boolean);
   root.select=(index)=>{
     bodies.forEach((body,i)=>{ if(body) body.visible=i===index; });
     const body=bodies[index];
-    const fit = specialists[index-1]?.grip;
+    const fit = index===3 ? medic.grip : specialists[index-1]?.grip;
     pistol.position.copy(grip.position);
     pistol.quaternion.copy(grip.quaternion);
     pistol.scale.setScalar(0.64);
@@ -142,13 +177,13 @@ export function agent() {
       pistol.position.multiplyScalar(fit.size).applyQuaternion(fit.rotation);
       pistol.quaternion.premultiply(fit.rotation);
       pistol.scale.multiplyScalar(original.scale.x/body.children[0].scale.x);
-      pistol.translateZ((index === 1 ? 0.032 : 0.047)*pistol.scale.x);
+      pistol.translateZ((index === 1 ? 0.032 : index===3 ? 0.012 : 0.047)*pistol.scale.x);
       pistol.translateY(0.020*pistol.scale.x);
       pistol.translateX(0.016*pistol.scale.x);
     }
     body.getObjectByName("hand_r").add(pistol);
-    root.animate=index===0?animateWarrior:body.animate;
-    root.animate(index?"pistol_idle":"rifle_idle",0.12);
+    root.animate=index===0?animateSoldier:index===3?animateMedic:body.animate;
+    root.animate(index===3?"smg_idle":index?"pistol_idle":"rifle_idle",0.12);
     if (index === 2 && !root.bareArms) root.bareArms = bareArms(body, pistol);
   };
   root.equip("rifle");

@@ -1,9 +1,10 @@
+import { merchandise } from "./merchandise.js";
 import * as T from "three";
 import { furniture } from "./kit.js";
 import { box } from "./art.js";
 import { surface, wood, brick, paint, tile } from "./finishes.js";
 import { elevator } from "./elevator.js";
-import { Batch, solid } from "./seattle-geometry.js";
+import { Batch, solid, inside } from "./seattle-geometry.js";
 
 export function local(s,p){
   const dx=p.x-s.x,dz=p.z-s.z;
@@ -95,11 +96,10 @@ export function interior(scene,s,level){
     }else if([5,6,7,10].includes(kind)){
       for(const a of [-1,1]){
         const row=z+a*2;
-        block(0x383c46,x,1.07,row,4.8,2,.45);
+        block(0x383c46,x,1.07,row,4.8,2,.36);
         for(let j=0;j<3;j++){
           block(wood,x,.31+j*.67,row,4.85,.07,.86);
-          for(let k=-2;k<=2;k++)box(group,[0xb9976c,0x5e968b,0xad684b][(style+j)%3],
-            x+k*.86,.61+j*.67,row,.69,.5,.65);
+          merchandise(group,kind,s.seed+style+j,x,.345+j*.67,row,4.85,.86);
         }
       }
     }else if((kind===4 || kind===1) && !level){
@@ -144,16 +144,34 @@ export function interior(scene,s,level){
     lift=open=>{gate.disabled=open>.92;move(0,[open])};
     lift(0);
   }
+  function rack(x,z,i){
+    block(wood,x,.9,z,1.84,1.62,.4);
+    for(const [j,y] of [.4,1,1.6].entries()){
+      block(0xc6a077,x,y,z,1.92,.09,.92);
+      merchandise(group,kind,s.seed+i+j,x,y+.045,z,1.92,.92);
+    }
+  }
+  // Small storefronts may have no generated rooms. Leave the entry and lift clear.
+  if(!level && [5,6,7].includes(kind) && !storey.rooms.length && !storey.fixtures?.length){
+    const [dx,dz]=local(s,{x:s.doors[0].px,z:s.doors[0].pz});
+    const [cx,cz]=s.core??[0,0];
+    const margin=s.core?3.7:s.floors>1?2:0;
+    const fits=(x,z)=>Math.hypot(x-dx,z-dz)>2.2 && Math.hypot(x-cx,z-cz)>margin &&
+      [-1.1,0,1.1].every(a=>[-.59,0,.59].every(b=>inside(rings,x+a,z+b)));
+    const spots=rings[0].flatMap(([x,z])=>[.8,.6,.4,0].map(f=>[x*f,z*f]));
+    for(let x=-3;x<=3;x+=.2)for(let z=-3;z<=3;z+=.2)spots.push([x,z]);
+    const spot=spots.filter(([x,z])=>fits(x,z)).sort(([x,z],[u,v])=>
+      Math.hypot(u-dx,v-dz)-Math.hypot(x-dx,z-dz))[0];
+    if(spot)rack(...spot,0);
+  }
   for(const [i,[x,z]] of (storey.fixtures??[]).entries()){
-    if(i===0)place("console",x,z,0,.91);
+    if([5,6,7,10].includes(kind))rack(x,z,i);
+    else if(i===0)place("console",x,z,0,.91);
     else if(home)place(i%2?"coffee":"sofa",x,z,0,.8);
     else if(dining){
       block(wood,x,.54,z,1.8,.96,.86);
       block(0xcdbea3,x,1.06,z,1.96,.09,1);
       place("plant",x+.53,z,0,.38,1.11);
-    }else if([5,6,7,10].includes(kind)){
-      block(wood,x,.9,z,1.84,1.62,.44);
-      for(const y of [.4,1,1.6])block(0xc6a077,x,y,z,1.92,.09,.92);
     }else{
       place("desk",x,z,0,.55);
       place("monitor",x,z,0,.55,.53);

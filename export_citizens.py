@@ -79,7 +79,7 @@ for sex in ['Male', 'Female']:
             armPart=any('arm' in groups[i] for i in f.vertices)
             if f.material_index in [2,3,4]: region='eyes'
             elif z>.96-max(-.02,y)*.9: region='hair'
-            elif armPart: region='skin' if abs(x)>.246 else 'shirt'
+            elif armPart: region='skin' if z<.605 or abs(x)>.213 else 'shirt'
             elif z>.85 and abs(x)<.071: region='skin'
             elif z>.57: region='shirt'
             elif z>.55: region='belt'
@@ -92,7 +92,7 @@ for sex in ['Male', 'Female']:
         for f,i in zip(mesh.polygons,ids):
             f.material_index=i
             f.use_smooth=True
-            for j in f.vertices: offsets[j]=max(offsets[j],[0,.024,.021,.013,.017,0,.026][i])
+            for j in f.vertices: offsets[j]=max(offsets[j],[0,.006,.012,.013,.017,0,.012][i])
         mesh.update()
         normals=[v.normal.copy() for v in mesh.vertices]
         for v,amount,n in zip(mesh.vertices,offsets,normals):
