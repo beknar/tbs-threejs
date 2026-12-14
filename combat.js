@@ -192,6 +192,7 @@ export function combat(scene, world, fx, player, camera, hurt) {
     }
   }
   function launch(e, yaw) {
+    world.crowd.alarm(e.position);
     const { spec, target } = e;
     const mesh = projectile(spec);
     mesh.position.copy(origin(e));
@@ -202,7 +203,7 @@ export function combat(scene, world, fx, player, camera, hurt) {
     velocity.y += (gravity * flight) / 2;
     mesh.lookAt(target);
     scene.add(mesh);
-    shots.push({ mesh, velocity, spec, gravity, life: flight + 0.55 });
+    shots.push({ attacker:e, mesh, velocity, spec, gravity, life: flight + 0.55 });
     audio.ranged(spec.kind, e.position, player, yaw);
   }
   function advance(dt) {
@@ -225,7 +226,7 @@ export function combat(scene, world, fx, player, camera, hurt) {
           strike.distanceToSquared(prev) <= point.distanceToSquared(prev));
       shots[i].life -= dt;
       if (hit || blocked || point.y < 0 || shots[i].life <= 0) {
-        if (hit) hurt(spec.power);
+        if (hit) hurt(spec.power,shots[i].attacker);
         else if (blocked || point.y < 0) fx.impact(point, true);
         scene.remove(mesh);
         shots.splice(i, 1);
@@ -298,8 +299,9 @@ export function combat(scene, world, fx, player, camera, hurt) {
       ) {
         e.delay -= dt;
         if (e.delay <= 0) {
+          world.crowd.alarm(e.position);
           audio.enemy("attack", e, player, yaw);
-          hurt(e.type === "monster" ? 26 : 14);
+          hurt(e.type === "monster" ? 26 : 14,e);
           e.delay = 1;
         }
       }

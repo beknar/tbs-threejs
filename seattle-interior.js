@@ -1,0 +1,172 @@
+import * as T from "three";
+import { furniture } from "./kit.js";
+import { box } from "./art.js";
+import { surface, wood, brick, paint, tile } from "./finishes.js";
+import { elevator } from "./elevator.js";
+import { Batch, solid } from "./seattle-geometry.js";
+
+export function local(s,p){
+  const dx=p.x-s.x,dz=p.z-s.z;
+  return [dx*s.c+dz*s.sn,dz*s.c-dx*s.sn];
+}
+export function world(s,x,z){
+  return [s.x+x*s.c-z*s.sn,s.z+x*s.sn+z*s.c];
+}
+const light=new T.MeshBasicMaterial({color:0xffedbf});
+const yellow=new T.MeshStandardMaterial({color:0xd9ad67});
+const stone=tile.clone(),boards=wood.clone();
+for(const mat of [stone,boards])mat.side=T.DoubleSide;
+
+// Only the occupied storey and nearby ground floors are resident.
+export function interior(scene,s,level){
+  const base=s.levels[level],h=s.pitch,group=new T.Group(),items=[],doors=[];
+  const kind=level && s.type===2?0:s.type;
+  const home=[1,8,9].includes(kind), dining=kind===2;
+  const plan=new Batch();
+  const storey=s.tower && level>=s.tower.start?s.tower:s;
+  const rings=storey.rings.map(r=>r.map(([x,z])=>local(s,{x,z})));
+  plan.plane(rings,0,0xffffff);
+  const floor=new T.Mesh(plan.geometry(),home || dining?boards:stone);
+  floor.position.y=.067;
+  floor.receiveShadow=true;
+  const roof=new T.Mesh(floor.geometry,stone);
+  roof.position.y=h-.065;
+  group.add(floor,roof);
+  group.position.set(s.x,base,s.z);
+  group.rotation.y=-s.angle;
+  scene.add(group);
+  function obstacle(x,y,z,w,height,d,angle=0){
+    const [px,pz]=world(s,x,z);
+    const hit=solid(px,base+y,pz,w,height,d,s.angle+angle,"room");
+    items.push(hit);return hit;
+  }
+  function block(mat,x,y,z,w,height,d){
+    const mesh=box(group,mat,x,y,z,w,height,d);
+    if(mat.userData?.meters)surface(mesh,mat);
+    obstacle(x,y,z,w,height,d);
+    return mesh;
+  }
+  function place(name,x,z,angle=0,scale=1,y=.08){
+    const obj=furniture(name);
+    obj.scale.setScalar(scale);obj.rotation.y=angle;
+    obj.position.set(x,y,z);
+    const b=new T.Box3().setFromObject(obj);
+    const size=b.getSize(new T.Vector3()),mid=b.getCenter(new T.Vector3());
+    obstacle(mid.x,mid.y,mid.z,size.x,size.y,size.z);
+    group.add(obj);
+  }
+  function booth(x,z) {
+    block(wood,x,.79,z,2.6,.12,1.22);
+    block(0x31252a,x,.4,z,.6,.73,.61);
+    for(const side of [-1,1]){
+      block(0x783935,x,.37,z+side*1.05,2.6,.6,.73);
+      block(0x783935,x,.94,z+side*1.4,2.6,.78,.14);
+      for(const dx of [-.69,.69])box(group,0xf5eada,x+dx,.866,z+side*.29,.37,.025,.36);
+    }
+    box(group,light,x,h-.72,z,1.3,.25,.35);
+  }
+  function furnish(x,z,side,i){
+    const style=(i+level+s.seed)%3;
+    if(home && (kind!==1 || level)){
+      block(wood,x,.32,z-1.5,2.25,.48,2.9);
+      block(0xf0e8d7,x,.65,z-1.5,2.22,.25,2.88);
+      block(0xffffee,x,.85,z-2.45,1.9,.18,.52);
+      block(0x335064,x,.81,z-.66,2.24,.08,1.12);
+      place("sofa",x,z+2.3,Math.PI);
+      place("coffee",x,z+.87);
+    }else if(dining){
+      if(i===1){
+        for(const a of [-1,1]){
+          block(0x687786,x, .55,z+2.5*a,5,1,1.07);
+          block(0xb3c2c6,x,1.08,z+2.5*a,5.1,.08,1.15);
+        }
+        for(const k of [-1,0,1])box(group,0x21242a,x+k,1.14,z-2.5,.82,.05,.82);
+        block(0x76818a,x,2.4,z-2.5,3.6,.5,1.16);
+      }else if(i===2){
+        block(wood,x,.5,z-2.7,3,.86,.62);
+        box(group,0xabc5cb,x,1.64,z-3.28,2.8,1.06,.04);
+        for(const dx of [-1,1]){
+          block(0xfafafa,x+dx,.31,z+2,.64,.48,.98);
+          block(0xfafafa,x+dx,.65,z+2.55,.64,1.14,.24);
+          block(0xf1efee,x+dx,1,z-2.7,.84,.18,.56);
+        }
+        block(paint,x,1.2,z+1.9,.1,2.4,2.58);
+      }else booth(x,z);
+    }else if([5,6,7,10].includes(kind)){
+      for(const a of [-1,1]){
+        const row=z+a*2;
+        block(0x383c46,x,1.07,row,4.8,2,.45);
+        for(let j=0;j<3;j++){
+          block(wood,x,.31+j*.67,row,4.85,.07,.86);
+          for(let k=-2;k<=2;k++)box(group,[0xb9976c,0x5e968b,0xad684b][(style+j)%3],
+            x+k*.86,.61+j*.67,row,.69,.5,.65);
+        }
+      }
+    }else if((kind===4 || kind===1) && !level){
+      place("reception",x,z-1.6,Math.PI/2);
+      place("sofa",x,z+2.36,Math.PI);
+      place("coffee",x,z+.96);
+    }else {
+      for(const a of [-1,1]){
+        place("desk",x,z+1.72*a,0,.88);
+        place("monitor",x,z+1.72*a,0,.88,.8);
+        place("chair",x+1.44*side,z+1.72*a,side*Math.PI/2);
+      }
+    }
+    place("plant",x+side*2.48,z+2.84,0,.7);
+  }
+  for(const [i,[x,z,side]] of storey.rooms.entries()){
+    const finish=dining?brick:paint;
+    for(const end of [-1,1]){
+      block(finish,x,h/2,z+end*3.52,6.55,h,.15);
+      block(finish,x-side*3.2,h/2,z+end*2.15,.16,h,2.72);
+    }
+    block(finish,x+side*3.2,h/2,z,.16,h,7);
+    block(wood,x-side*3.2,(h+2.45)/2,z,.22,h-2.45,1.58);
+    const panel=block(wood,x-side*3.2,1.25,z,.09,2.39,1.6);
+    doors.push({panel,hit:items.at(-1),x:panel.position.x,z});
+    box(group,light,x,h-.15,z,2,.09,.54);
+    furnish(x,z,side,i);
+  }
+  let lift;
+  if(s.core){
+    const [x,z]=s.core;
+    const shaft=new T.Group();shaft.position.set(x-4,.08,z);
+    group.add(shaft);
+    const move=elevator(shaft,box,[0]);
+    for(const side of [-1,1]){
+      block(paint,x+side*1.72,h/2,z,.18,h,3.59);
+      obstacle(x+side*1.45,1.5,z-1.78,.72,3,.27);
+    }
+    block(paint,x,h/2,z+1.59,3.44,h,.16);
+    const gate=obstacle(x,1.5,z-1.77,2.22,3,.18);
+    lift=open=>{gate.disabled=open>.92;move(0,[open])};
+    lift(0);
+  }
+  for(const [i,[x,z]] of (storey.fixtures??[]).entries()){
+    if(home)place(i%2?"coffee":"sofa",x,z,0,.8);
+    else if(dining){
+      block(wood,x,.54,z,1.8,.96,.86);
+      block(0xcdbea3,x,1.06,z,1.96,.09,1);
+      place("plant",x+.53,z,0,.38,1.11);
+    }else if([5,6,7,10].includes(kind)){
+      block(wood,x,.9,z,1.84,1.62,.44);
+      for(const y of [.4,1,1.6])block(0xc6a077,x,y,z,1.92,.09,.92);
+    }else{
+      place("desk",x,z,0,.55);
+      place("monitor",x,z,0,.55,.53);
+    }
+    box(group,light,x,h-.11,z,1.58,.06,.3);
+  }
+  if(!s.core && s.floors>1){
+    // Compact buildings use a floor selection landing instead of a full cab.
+    box(group,0x36d4c2,0,.084,0,1.48,.024,1.48);
+    box(group,light,0,h-.15,0,1.4,.09,.54);
+  }
+  if(s.radius>4)box(group,yellow,0,h-.13,-3,.9,.12,.9);
+  return {items,level,group,lift,doors,dispose(){
+    group.removeFromParent();
+    floor.geometry.dispose();
+    group.traverse(m=>{if(m.geometry?.userData.roomSurface)m.geometry.dispose()});
+  }};
+}

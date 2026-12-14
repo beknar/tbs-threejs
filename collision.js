@@ -26,10 +26,17 @@ export function collisions(buildings, cars, props) {
     )
       return true;
     for (const c of cars) if (test(c, 0, 0)) return true;
-    for (const { x, z } of buildings.sites) {
-      if (x + 18 < loX || x - 18 > hiX || z + 18 < loZ || z - 18 > hiZ)
+    for (const site of buildings.sites) {
+      const { x, z } = site;
+      if (x + site.w < loX || x - site.w > hiX || z + site.d < loZ || z - site.d > hiZ)
         continue;
-      for (const o of buildings.local) if (test(o, x, z)) return true;
+      for (const wall of site.walls) if (test(wall, x, z)) return true;
+      const {local,roomDoors}=buildings.ensure(site);
+      for (const item of local) if (test(item,x,z)) return true;
+      for (const door of roomDoors) if (test(door,x,z)) return true;
+      for (let i=0;i<site.gates.length;i++)
+        if (site.openings[i]<0.96 && test(site.gates[i],x,z)) return true;
+      for (const door of site.doors) if (!door.passable && test(door,x,z)) return true;
     }
     return false;
   }
@@ -39,9 +46,15 @@ export function collisions(buildings, cars, props) {
       p.z - r,
       p.x + r,
       p.z + r,
-      ({ layer, box: { min, max } }, x, z) => {
+      (item, x, z) => {
+        const { layer, box: { min, max } }=item;
+        if(item.disabled) return false;
         if (layer === "step" || layer === "slab") return false;
         if (p.y >= max.y || p.y + h <= min.y) return false;
+        if(item.frame){
+          const f=item.frame, dx=p.x-f.x, dz=p.z-f.z;
+          return Math.abs(dx*f.c+dz*f.s)<f.w+r && Math.abs(dz*f.c-dx*f.s)<f.d+r;
+        }
         return (
           p.x - x > min.x - r &&
           p.x - x < max.x + r &&
@@ -52,7 +65,8 @@ export function collisions(buildings, cars, props) {
     );
   }
   function clip(from, to) {
-    const ray = new T.Ray(from.clone(), to.clone().sub(from).normalize()),
+    const direction=to.clone().sub(from).normalize();
+    const ray = new T.Ray(from.clone(), direction.clone()),
       hit = new T.Vector3();
     let distance = from.distanceTo(to),
       changed = false;
@@ -61,9 +75,17 @@ export function collisions(buildings, cars, props) {
       Math.min(from.z, to.z),
       Math.max(from.x, to.x),
       Math.max(from.z, to.z),
-      ({ box }, x, z) => {
+      ({ box,frame,disabled }, x, z) => {
+        if(disabled)return;
         ray.origin.set(from.x - x, from.y, from.z - z);
-        if (ray.intersectBox(box, hit)) {
+        ray.direction.copy(direction);
+        if(frame){
+          const {x,z,c,s}=frame,dx=from.x-x,dz=from.z-z;
+          ray.origin.set(dx*c+dz*s,from.y,dz*c-dx*s);
+          const {x:u,y:v,z:w}=ray.direction;
+          ray.direction.set(u*c+w*s,v,w*c-u*s);
+        }
+        if (ray.intersectBox(frame?.box??box, hit)) {
           const d = hit.distanceTo(ray.origin);
           if (d < distance) {
             distance = d;
@@ -74,7 +96,7 @@ export function collisions(buildings, cars, props) {
     );
     if (changed)
       to.copy(from).addScaledVector(
-        ray.direction,
+        direction,
         Math.max(0.05, distance - 0.16),
       );
     return changed;

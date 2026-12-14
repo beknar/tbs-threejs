@@ -1,6 +1,6 @@
 import * as T from "three";
 import { vehicle } from "./kit.js";
-export function traffic(scene) {
+export function traffic(scene,roads) {
   const cars = [],
     signals = [],
     red = new T.MeshBasicMaterial({ color: 0xff3020 }),
@@ -29,11 +29,12 @@ export function traffic(scene) {
     scene.add(g);
   }
   for (const axis of ["x", "z"])
-    for (let street = -4; street <= 4; street++)
+    for (const street of roads[axis==="x"?"z":"x"].slice(1,-1))
       for (const sign of [-1, 1]) {
-        const fixed = street * 100 + sign * (axis === "x" ? 3.1 : -3.1);
+        const fixed = street + sign * (axis === "x" ? 3.1 : -3.1);
+        const stops=roads[axis].map(n=>n*sign-16).sort((a,b)=>a-b);
         for (let i = 0; i < 5; i++) {
-          const model = vehicle(paints[(i + street + 5) % 5]);
+          const model = vehicle(paints[(i + street/100 + 5) % 5]);
           model.rotation.y =
             axis === "z" ? (sign > 0 ? 0 : Math.PI) : (sign * Math.PI) / 2;
           const cross = axis === "z" ? "x" : "z";
@@ -47,15 +48,16 @@ export function traffic(scene) {
             axis,
             cross,
             sign,
+            stops,
             s,
             speed: 0,
             box: new T.Box3(),
             layer: "traffic",
           });
         }
-        for (let n = -4; n <= 4; n++) {
-          const approach = n * 100 - 14 * sign;
-          const arm = street * 100 + sign * (axis === "x" ? 4.15 : -4.15);
+        for (const n of roads[axis].slice(1,-1)) {
+          const approach = n - 14 * sign;
+          const arm = street + sign * (axis === "x" ? 4.15 : -4.15);
           signal(
             axis === "x" ? approach : arm,
             axis === "z" ? approach : arm,
@@ -77,7 +79,7 @@ export function traffic(scene) {
     }
     for (const car of cars) {
       const { model, axis, cross, sign, s, box } = car;
-      const next = Math.ceil((s + 16) / 100) * 100 - 16;
+      const next = car.stops.find(stop=>stop>=s) ?? car.stops[1]+1000;
       let gap = phase(axis, t) === 0 ? Infinity : next - s;
       if (phase(axis, t) === 1 && gap < 7) gap = Infinity;
       for (const q of pedestrians) {

@@ -8,6 +8,8 @@ Review the JPG and MP4 in examples/ before changing the look. Preserve those fil
 
 ## Gameplay
 
+Start with Warrior, Mage or Martial Artist. The latter two have pistol-only loadouts. Use K or Y at the briefing to reselect. During play, K or right stick click opens class selection and choosing a class restarts the first contract. Free roam has infinite stamina. Cycle powers with Z/X, the wheel or D-pad left/right. G or D-pad down activates a power. V dashes and B rolls for the Martial Artist. Copy mage.glb, martialartist3.glb and audio/Player_Cast_Fire_01.wav from the local tbc-rust assets/tbc directory into public/local before building. Preserve public/class-credits.txt.
+
 - Mr Johnson gives missions. Make objectives, progress, success and retries clear.
 - Support WASD and mouse plus Xbox 360 controllers through the browser Gamepad API. Keep the entire mission loop accessible with either input method.
 - Give street thugs, aliens, monsters, flying drones and skeletal mechanical constructs distinct silhouettes and behavior.
@@ -15,13 +17,24 @@ Review the JPG and MP4 in examples/ before changing the look. Preserve those fil
 
 ## Development
 
+Seattle is available from the opening screen or `?city=seattle`. The checked-in
+`cities/seattle/map.json` is sufficient for offline builds. To intentionally
+refresh the map, install Shapely 2.1+ and pyproj and run `python import_seattle.py`.
+It reuses the four local XML extracts in `.export/seattle??.osm` when present.
+Keep raw XML out of Git. Preserve attribution and the database license in the
+city directory. Run `node --test lots.test.js seattle.test.js` after changes.
+
+Tab or controller Back opens the district map during play. Pan with WASD or the D-pad and zoom with the wheel or right stick. Each site supplies its own footprint, entrances and floor list. Keep the map, lift panel and collision checks tied to that data.
+
+Run Blender 5.1 with `--background --factory-startup --disable-autoexec --python export_citizens.py` to regenerate the four civilian rigs from the Customisable Basemesh archives on I:. Rebuild after export. The generated GLBs belong in ignored `public/local/`.
+
 For the local first-person pistol grip, run `export_hands.py` in the source Unreal project and then `python pack_hands.py` with FFmpeg available. Restart Vite or rebuild after adding the assets in `public/local/`. Keep these files out of Git.
 
 Use 1 / 2 or Y to change weapons and H or B to holster or draw. F or Back at a briefing toggles free roam. Use E or RB inside a lift. Check both floors, doorways, stairs, traffic lights, collision and per-weapon ammunition when changing the world.
 
 The expansion uses the original Unreal project. Run `export_expansion.py`, `export_details.py` and `export_office.py` as Unreal Python scripts in that order for a fresh export. Convert the intermediate TGA files in `.export/` to 1024-pixel-wide JPG files under `public/kit/` and copy the two ThirdPerson GLBs there. Run `retarget_pistol.py` in Blender 5.1 against the original TBC rig and copy `.export/agent.glb` to `public/models/warrior3.glb`. These tools are optional when using the bundled assets.
 
-One world unit equals one metre. The district spans −500 to +500 on X and Z. Keep streets, collision, and radar aligned on the 100 m grid. Shift or left stick click sprints, Space or A jumps, and holding C or LB orbits the camera.
+One world unit equals one metre. The district spans −500 to +500 on X and Z. Use the City Seed form or `?seed=delta-23` to reproduce a layout. An empty seed or `classic` selects the original layout. The 100 m planning tiles can share a larger block. Use `cityPlan` in `city-plan.js` for streets, traffic, terrain and maps. Keep the central mission avenues clear. Use independent seeded streams for new scenery and run `node --test lots.test.js` after generator changes. Shift or left stick click sprints, Space or A jumps, and holding C or LB orbits the camera.
 
 The browser loads local GLBs under `public/`. Warrior3 supplies the animated character and warrior-rifle supplies the hand attachment. Measure skinned models after updating the posed skeleton. The optional Unreal Python script `export_city.py` regenerates geometry from City_Assets_Kit and Mega_City. Three.js supplies the facade and street materials.
 

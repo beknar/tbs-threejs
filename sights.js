@@ -17,6 +17,11 @@ export function createSights(models) {
     model.rotation.set(0, Math.PI, 0);
     view.add(model);
   }
+  // The shoulder model shares the original material with this clone.
+  // Keep transitions from fading the pistol carried by the character.
+  models.pistol.traverse((o) => {
+    if (o.isMesh) o.material = o.material.clone();
+  });
   const hands = pistolHands(view, models.pistol);
   // The imported optic has an opaque lens. Cut a circular aperture in
   // this view only, keeping the third-person material unchanged.
@@ -49,21 +54,37 @@ export function createSights(models) {
     muzzle.position.set(0, pistol ? 0.05 : 0.084, pistol ? 0.15 : 0.49);
   }
   return {
+    setBareArms(arms) {
+      hands?.setBareArms(arms);
+    },
     fire(weapon) {
       if (weapon === "pistol") hands?.fire();
       kick = 1;
       pose(weapon);
       fx.fire();
     },
-    render(renderer, worldCamera, weapon, dt, moving) {
-      hands?.update(weapon === "pistol", moving, dt);
+    render(renderer, worldCamera, weapon, dt, moving, alpha = 1) {
+      hands?.update(weapon === "pistol" && alpha > 0.01, moving, dt, alpha);
       fx.update(dt);
       kick = Math.max(0, kick - dt * 10);
       if (!weapon) return;
       camera.aspect = worldCamera.aspect;
       camera.updateProjectionMatrix();
-      models.rifle.visible = weapon === "rifle";
-      models.pistol.visible = weapon === "pistol";
+      models.rifle.visible = weapon === "rifle" && alpha > 0.01;
+      models.pistol.visible = weapon === "pistol" && alpha > 0.01;
+      for (const model of [models.rifle, models.pistol]) model.traverse((o) => {
+        if (!o.isMesh) return;
+        for (const material of Array.isArray(o.material) ? o.material : [o.material]) {
+          if (material.userData.sightOpacity === undefined) {
+            material.userData.sightOpacity = material.opacity;
+            material.userData.sightTransparent = material.transparent;
+            material.userData.sightDepthWrite = material.depthWrite;
+          }
+          material.opacity = material.userData.sightOpacity * alpha;
+          material.transparent = material.userData.sightTransparent || alpha < 0.999;
+          material.depthWrite = alpha >= 0.999 && material.userData.sightDepthWrite;
+        }
+      });
       pose(weapon);
       renderer.autoClear = false;
       renderer.clearDepth();

@@ -191,9 +191,81 @@
         color: #ccd7e2;
         margin-bottom: 0;
       }
+      #floors {
+        color: white; background: #101e2df7; border: 1px solid #607d91;
+        border-top: 3px solid #83eaff; padding: 22px; width: min(290px,75vw);
+        border-radius: 6px; box-shadow: 0 12px 45px #0009;
+      }
+      #floors::backdrop { background: #05101b55 }
+      #floors button {
+        display:flex; align-items:center; gap:20px; width:100%; margin-top:8px;
+        color:white; background:#243749; border:1px solid #496378;
+        border-radius:4px; padding:9px 14px; cursor:pointer; font-weight:bold;
+      }
+      #floors button:is(:focus,:hover) { outline:2px solid #83eaff; background:#185271 }
+      #floors button:disabled { color:#84e8bb; cursor:default; background:#122832 }
+      #floors strong { margin:0; font-size:21px; font-variant-numeric:tabular-nums }
+      @media (max-height:470px) {
+        #floors { padding:12px }
+        #floors button { padding:5px 10px; margin-top:4px }
+      }
+      body:has(#classes:not([hidden])) :is(header,aside,footer,#radar,#aim,#brief,#capture,#powers) {display:none}
+      #classes {
+        position:fixed;inset:0;z-index:15;
+        background:linear-gradient(95deg,#061322fb,#081829ed 39%,#0b1b3050);
+        padding:clamp(18px,6vw,100px); overflow:auto;
+      }
+      #classes h1 {font: 500 clamp(31px,5vw,68px)/1 Impact,Arial;letter-spacing:1px;margin:16px 0 26px}
+      #classes button {
+        display:block;text-align:left;color:white;width:min(460px,90%);margin:10px 0;
+        border:1px solid #ffffff36;border-left:4px solid #597487;background:#0b1d30d9;
+        padding:clamp(10px,2vh,20px) 20px;cursor:pointer;
+      }
+      #classes button:focus,#classes button:hover {
+        outline:none;border-color:#67dcff;background:#163856ed;
+      }
+      #classes button span {font:bold 21px Arial;margin-left:14px}
+      #classes button p {font:14px/1.45 Arial;margin:6px 0 0}
+      #classes>p {color:#91d5ed;margin:20px 0}
+      #seedForm {width:min(460px,100%);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+      #seedForm label {width:100%;font:bold 12px Arial;letter-spacing:2px;color:#89e8da}
+      #seedForm input {min-width:100px;flex:1;background:#071526;border:1px solid #598291;
+        color:white;font:15px monospace;padding:10px;border-radius:3px}
+      #seedForm button {width:auto;padding:10px 12px;margin:0;font:bold 14px Arial}
+      #seedForm input:focus {outline:2px solid #67dcff}
+      #seattle {display:inline-block;color:#93f8da;text-decoration:none;padding:11px 15px;border:1px solid #559792;background:#082d35;margin:0 0 12px}
+      #seattle:hover,#seattle:focus {background:#174954}
+      #osm {position:fixed;bottom:3px;left:5px;z-index:20;color:#fff;background:#051622bf;font:11px Arial;padding:3px 6px}
+      #destinations {max-height:55vh;overflow:auto}
+      #seedForm small {font:12px Arial;color:#b5ccdf;letter-spacing:normal}
+      @media(max-height:740px){
+        #classes{padding:18px 5vw}
+        #classes h1{margin:8px 0 12px;font-size:36px}
+        #classes button{padding:9px;margin:5px 0}
+        #classes>p{margin:10px 0}
+      }
+      #powers {position:absolute;bottom:5%;left:50%;transform:translateX(-50%);padding:10px 14px;background:#09111ee0;color:#c8f3ff;text-align:center;max-width:46vw;font:600 13px/1.6 Arial}
     </style>
   </head>
   <body>
+    <div id="classes">
+      <small id="location">THE BEAUTIFUL SYNDICATE　 /　 CENTRAL DISTRICT</small>
+      <h1>Choose your class</h1>
+      <div id="roster">Loading characters…</div>
+      <p>Click or press 1–3　 ·　 D-pad and A</p>
+      <a id="seattle" href="?city=seattle">Seattle · Westlake Park　 /　 4 km²</a>
+      <a id="mapData" style="color:#c4e8fa;margin-left:12px" hidden download="seattle-map.json">Save map data</a>
+      <form id="seedForm">
+        <label for="citySeed">CITY SEED</label>
+        <input id="citySeed" name="seed" value="classic" maxlength="48" autocomplete="off" spellcheck="false">
+        <button type="submit">Generate</button>
+        <button type="button" id="shuffle">Random</button>
+        <small>Generate to reload the city. Share the URL or enter classic for the original layout.</small>
+      </form>
+    </div>
+    <a id="osm" hidden href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors · ODbL · Simulated interiors</a>
+    <div id="powers" hidden></div>
+    <output id="fps" style="position:fixed;top:3px;left:8px;z-index:12;color:#a1f7d5;background:#09111edb;padding:3px 7px;font: bold 12px monospace">FPS</output>
     <header>
       ϟ　<span id="hp"></span> / 120<meter max="120" id="life"></meter>
       <div id="energy">STAMINA</div>
@@ -217,6 +289,12 @@
       <button id="record" aria-pressed="false">● Record MP4 · F8</button>
       <output id="recordStatus"></output>
     </div>
+    <dialog id="floors" aria-label="Choose elevator floor">
+      <small id="liftName"></small>
+      <p>Select a floor with 1–4 or click a button.</p>
+      <div id="destinations"></div>
+      <button id="cancelLift">Cancel · Esc / B</button>
+    </dialog>
     <script type="module" src="/main.js"></script>
   </body>
 </html>

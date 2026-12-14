@@ -1,3 +1,5 @@
+import { streets } from "./streets.js";
+import { cityPlan, stream } from "./city-plan.js";
 import { buildings } from "./buildings.js";
 import { traffic } from "./traffic.js";
 import { collisions } from "./collision.js";
@@ -21,15 +23,39 @@ function part(parent, geo, color, x, y, z, w, h, d) {
   parent.add(o);
   return o;
 }
-const box = (p, ...a) => part(p, cube, ...a);
-function surface(glass) {
+export const box = (p, ...a) => part(p, cube, ...a);
+function pavement(random) {
+  const canvas=document.createElement("canvas");
+  canvas.width=canvas.height=512;
+  const ctx=canvas.getContext("2d");
+  ctx.fillStyle="#837f76";
+  ctx.fillRect(0,0,512,512);
+  for(let x=0;x<512;x+=128) for(let z=0;z<512;z+=128){
+    const shade=174+Math.floor(random()*17);
+    ctx.fillStyle="rgb("+[shade+5,shade+2,shade-4]+")";
+    ctx.fillRect(x+1,z+1,126,126);
+    ctx.fillStyle="#ffffff44";
+    ctx.fillRect(x+1,z+1,126,1);
+  }
+  for(let i=0;i<32000;i++){
+    ctx.fillStyle=i%2?"#ffffff22":"#20191017";
+    ctx.fillRect(random()*512,random()*512,1.5,1.5);
+  }
+  const map=new T.CanvasTexture(canvas);
+  map.colorSpace=T.SRGBColorSpace;
+  map.wrapS=map.wrapT=T.RepeatWrapping;
+  map.repeat.set(10,10);
+  map.anisotropy=8;
+  return new T.MeshStandardMaterial({map,roughness:.94});
+}
+function surface(glass,random) {
   const c = document.createElement("canvas");
   c.width = c.height = 512;
   const ctx = c.getContext("2d");
   if (glass) {
     for (let x = 0; x < 512; x += 32)
       for (let y = 0; y < 512; y += 32) {
-        const v = Math.random() * 36;
+        const v = random() * 36;
         ctx.fillStyle = "rgb(" + [39 + v, 66 + v, 97 + v] + ")";
         ctx.fillRect(x, y, 32, 32);
         ctx.fillStyle = "#182435";
@@ -37,14 +63,14 @@ function surface(glass) {
         ctx.fillStyle = "#afbccc";
         ctx.fillRect(x, y, 1, 32);
         ctx.fillRect(x, y, 32, 1);
-        if (Math.random() < 0.12) {
+        if (random() < 0.12) {
           ctx.fillStyle = "#ffe5b9";
           ctx.fillRect(x + 5, y + 9, 19, 1);
         }
       }
   } else {
     for (let i = 0; i < 512 * 512; i++) {
-      const v = 65 + Math.random() * 60;
+      const v = 65 + random() * 60;
       ctx.fillStyle = "rgb(" + [v, v, v + 5] + ")";
       ctx.fillRect(i % 512, i >> 9, 1, 1);
     }
@@ -56,39 +82,48 @@ function surface(glass) {
   if (!glass) map.repeat.set(6, 28);
   return new T.MeshStandardMaterial({ map });
 }
-export function city(scene) {
-  const glass = surface(true),
-    road = surface(false);
+export function city(scene,seed) {
+  const plan=cityPlan(seed), {roads}=plan;
+  const random=stream(plan.seed+"/surfaces");
+  const glass = surface(true,random),
+    sidewalk = pavement(random),
+    road = surface(false,random);
   road.map.repeat.set(165, 165);
   box(scene, road, 0, -0.11, 0, 1100, 0.2, 1100).castShadow = false;
   const g = new T.Group(),
-    sites = buildings(scene, box, glass, g),
+    sites = buildings(scene, box, plan, g),
     props = [],
-    update = district(scene, glass, props),
-    vehicles = traffic(scene),
-    physics = collisions(sites, vehicles.cars, props);
-  for (let i = -5; i < 5; i++)
-    for (let j = -5; j < 5; j++) {
-      const x = i * 100 + 50,
-        z = j * 100 + 50;
-      box(g, 0xbcbcbc, x, 0.05, z, 80, 0.12, 80);
-      for (const a of [-1, 1])
-        for (const b of [-1, 1]) sites.add(x + a * 18, z + b * 18, a, b);
-      for (const a of [-1, 1]) {
-        box(g, 0xf7c145, x, 0.01, z + a * 49.83, 80, 0.01, 0.14);
-        box(g, 0xf7c145, x + a * 49.83, 0.01, z, 0.14, 0.01, 80);
-        for (let k = -36; k <= 36; k += 8) {
-          box(g, 0xffffff, x + k, 0, z + a * 45, 4, 0.01, 0.14);
-          box(g, 0xffffff, x + a * 45, 0, z + k, 0.14, 0.01, 4);
+    vehicles = traffic(scene,roads),
+    lots = sites.sites;
+  for (const {x,z,w,d} of plan.blocks) {
+    box(g, sidewalk, x, .05, z, w, .12, d);
+    for(const side of [-1,1]) {
+      for(const alongX of [true,false]){
+        const length=alongX?w:d;
+        const edge=(alongX?d:w)/2;
+        function stripe(color,offset,h,across,l,thickness,width){
+          const u=side*across;
+          box(g,color,x+(alongX?offset:u),h,z+(alongX?u:offset),
+            alongX?l:width,thickness,alongX?width:l);
         }
-        for (let k = -8; k <= 8; k += 2) {
-          box(g, 0xffffff, x + 42, 0.01, z + a * 50, 3, 0.01, 1);
-          box(g, 0xffffff, x + a * 50, 0.01, z + 42, 1, 0.01, 3);
-        }
+        stripe(0xaca9a0,0,.06,edge-.16,length,.14,.32);
+        stripe(0xf7c145,0,.01,edge+9.83,length,.01,.14);
+        for(const end of [-1,1])
+          stripe(0xd6a551,end*(length/2-3),.124,edge-.9,3,.018,.8);
+        for(let k=4;k<length-1;k+=8) stripe(0xffffff,k-length/2,0,edge+5,4,.01,.14);
+        for(let k=-8;k<=8;k+=2) stripe(0xffffff,length/2+2,.01,edge+10+k,3,.01,1);
       }
     }
+  }
+  for (const tile of plan.tiles)
+    for(const lot of tile.lots) sites.add(lot,tile.salt);
+  sites.signs();
+  streets(g,box,props,lots,plan);
+  const update = district(scene, glass, props, lots, roads);
+  const physics = collisions(sites, vehicles.cars, props);
   const sets = new Map();
-  for (const o of g.children) {
+  for (const o of [...g.children]) {
+    if (!o.isMesh || o.isInstancedMesh) { scene.add(o); continue; }
     if (!sets.has(o.material)) sets.set(o.material, []);
     o.updateMatrix();
     sets.get(o.material).push(o.matrix);
@@ -96,18 +131,39 @@ export function city(scene) {
   for (const [mat, transforms] of sets) {
     const m = new T.InstancedMesh(cube, mat, transforms.length);
     transforms.forEach((t, i) => m.setMatrixAt(i, t));
-    m.castShadow = m.receiveShadow = true;
+    m.castShadow = !mat.transparent;
+    m.receiveShadow = true;
     scene.add(m);
   }
   return {
+    plan,
     update,
     ...physics,
     sites,
     vehicles,
     radar(ctx, p) {
-      for (let i = -5; i <= 5; i++) {
-        ctx.fillRect((100 * i - p.x) * 5 - 50, -250, 100, 500);
-        ctx.fillRect(-250, (100 * i - p.z) * 5 - 50, 500, 100);
+      for(const x of roads.x) ctx.fillRect((x-p.x)*5-50,-250,100,500);
+      for(const z of roads.z) ctx.fillRect(-250,(z-p.z)*5-50,500,100);
+      for (const site of lots) for (const door of site.doors) {
+        const dx = (door.px-p.x)*5, dz = (door.pz-p.z)*5;
+        const range = Math.hypot(dx,dz);
+        if (range > 225) continue;
+        const scale = 139/Math.max(139,range);
+        ctx.save();
+        ctx.translate(dx*scale,dz*scale);
+        if (scale<1) ctx.globalAlpha=0.68;
+        ctx.scale(1,door.face);
+        ctx.fillStyle="#071b26";
+        ctx.fillRect(-13,-10,26,22);
+        ctx.strokeStyle="#68ffdb";
+        ctx.lineWidth=4;
+        ctx.strokeRect(-10,-7,20,16);
+        ctx.beginPath();
+        ctx.moveTo(-7,18);
+        ctx.lineTo(0,11);
+        ctx.lineTo(7,18);
+        ctx.stroke();
+        ctx.restore();
       }
     },
   };
