@@ -1,3 +1,4 @@
+import { dress } from "./wardrobe.js";
 import * as T from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -8,51 +9,17 @@ const loader=new GLTFLoader();
 const people=await Promise.all(["Male-0","Female-0","Male-1","Female-1"]
   .map(id=>localMedia("city-"+id+".glb")).filter(Boolean)
   .map(async url=>(await loader.loadAsync(url)).scene));
-const uniforms=[
-  ["OFFICE","#6786a7"],["HOTEL","#762e47"],["CAFE","#f8ecd2"],
-  ["POLICE","#253958"],["BANK","#354860"],["STORE","#8d322d"],
-  ["INFO","#257d78"],["RETAIL","#c07029"],["RESIDENT","#587756"],["RESIDENT","#864e74"],["CARGO","#d6752b"]
-];
-function outfit([title,color]){
-  const canvas=document.createElement("canvas");
-  canvas.width=canvas.height=512;
-  const c=canvas.getContext("2d");
-  c.fillStyle=color;c.fillRect(0,0,512,512);
-  for(let y=0;y<512;y+=3){
-    c.fillStyle="#ffffff0b";c.fillRect(0,y,512,1);
-  }
-  if(title!=="RESIDENT"){
-    c.fillStyle="#142030";c.fillRect(253,0,6,512);
-    if(title==="CAFE")c.fillRect(143,192,226,320);
-    if(["BANK","OFFICE","HOTEL"].includes(title)){
-      c.beginPath(); c.moveTo(231,32); c.lineTo(281,32); c.lineTo(256,292); c.fill();
-    }
-    c.fillStyle=title==="POLICE"?"#ffd480":"#f9f6e9";
-    c.fillRect(278,155,78,29);
-    c.fillStyle="#16202b";c.font="bold 16px Arial";
-    c.fillText(title,282,176,70);
-  }
-  const map=new T.CanvasTexture(canvas);
-  map.colorSpace=T.SRGBColorSpace; map.anisotropy=4;
-  return new T.MeshStandardMaterial({map,roughness:0.85});
-}
-const shirts=uniforms.map(outfit);
-for(const model of people) model.traverse(o=>{
-  if(!o.isMesh || !o.material.name.startsWith("city_shirt")) return;
-  const {position,uv}=o.geometry.attributes;
-  for(let i=0;i<position.count;i++)
-    uv.setXY(i,0.5+position.getX(i), (position.getY(i)-0.94)/0.66);
-});
 function person(type,id){
   if(!people.length) return opponent("thug");
   const g=clone(people[id%people.length]);
   const tones=[0xdca981,0x975f43,0xf1bf98,0x73412e,0xb77f5f];
-  const colors={skin:tones[id%tones.length],pants:[0x262d3b,0x313d50,0x554b43][id%3],
+  const colors={skin:tones[id%tones.length],
     hair:[0x261e1c,0x5b3726,0x373436,0x976840][id%4],belt:0x291f1b,shoes:0x17161b,eyes:0x362319};
+  Object.assign(colors,dress(g,type,id));
   g.traverse(o=>{
-    if(!o.isMesh) return;
+    if(!o.isSkinnedMesh) return;
     const part=o.material.name.split(".")[0].slice(5);
-    o.material=part==="shirt"?shirts[type]:new T.MeshStandardMaterial({color:colors[part]});
+    o.material=new T.MeshStandardMaterial({color:colors[part]});
     o.castShadow=true;
   });
   g.scale.setScalar(0.94+id%7*0.018);
@@ -70,7 +37,7 @@ function person(type,id){
       const side=i?-1:1, swing=Math.sin(phase)*side*stride;
       leg.rotation.x=-0.78*swing-0.96*crouch;
       knee.rotation.x=Math.max(0,Math.cos(phase)*side)*stride*1.1+1.65*crouch;
-      arm.rotation.set(0.59*swing,0,-side*0.41,"XYZ");
+      arm.rotation.set(0.59*swing,0,-side*0.28,"XYZ");
       elbow.rotation.x=-0.18-0.65*stride-1.42*crouch;
     });
   };

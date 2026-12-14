@@ -50,6 +50,10 @@ function frame(scene, name) {
 }
 
 export function pistolPoses(source, target) {
+  return retargetClips(source,target,source.animations.filter(c=>c.name.startsWith("pistol_")));
+}
+
+export function retargetClips(source,target,clips){
   const from = source.scene, to = target.scene;
   const corrections = new Map();
   from.traverse(bone => {
@@ -66,7 +70,7 @@ export function pistolPoses(source, target) {
 
   // Convert each rotation through its parent's space. Extra spine and
   // metacarpal bones keep their bind transforms on the Martial Artist.
-  for (const clip of source.animations.filter(c => c.name.startsWith("pistol_"))) {
+  for (const clip of clips) {
     const tracks = [];
     for (const track of clip.tracks) {
       const [name, property] = track.name.split(".");
@@ -86,7 +90,7 @@ export function pistolPoses(source, target) {
           q.fromArray(track.values, i).premultiply(pre).multiply(post).normalize().toArray(out.values, i);
         }
         tracks.push(out);
-      } else if (property === "position" && name === "pelvis") {
+      } else if (property === "position" && (name === "pelvis" || name === "root")) {
         const out = track.clone(), delta = new T.Vector3();
         for (let i = 0; i < out.values.length; i += 3) {
           delta.fromArray(track.values, i).sub(a.position).applyQuaternion(pre).add(b.position).toArray(out.values, i);
@@ -95,11 +99,13 @@ export function pistolPoses(source, target) {
       }
     }
     // Spread the support shoulder to account for the narrower torso.
-    const shoulder = to.getObjectByName("clavicle_l");
-    const offset = shoulder.parent.name === "spine_05"
-      ? new T.Vector3(-.019,-.012,-.030) : new T.Vector3(-.029,.003,-.024);
-    tracks.push(new T.VectorKeyframeTrack("clavicle_l.position", [0],
-      shoulder.position.clone().add(offset).toArray()));
+    if(clip.name.startsWith("pistol_")){
+      const shoulder = to.getObjectByName("clavicle_l");
+      const offset = shoulder.parent.name === "spine_05"
+        ? new T.Vector3(-.019,-.012,-.030) : new T.Vector3(-.029,.003,-.024);
+      tracks.push(new T.VectorKeyframeTrack("clavicle_l.position", [0],
+        shoulder.position.clone().add(offset).toArray()));
+    }
     target.animations.push(new T.AnimationClip(clip.name, clip.duration, tracks));
   }
   const palm = scene => position(scene.getObjectByName("middle_01_r"))

@@ -2,7 +2,7 @@ import { powers } from "./powers.js";
 import { citizens } from "./citizens.js";
 import { atlas } from "./atlas.js";
 import * as T from "three";
-import { combat, Stamina } from "./combat.js";
+import { damageEnemy, combat, Stamina } from "./combat.js";
 import { createSights } from "./sights.js";
 import { setupRecording } from "./recording.js";
 import * as audio from "./audio.js";
@@ -41,7 +41,25 @@ Object.assign(sun.shadow.camera, {
   bottom: -35,
 });
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.normalBias = 0.025;
+sun.shadow.normalBias = 0.035;
+sun.shadow.bias = -0.000035;
+// Keep static walls on the same shadow texels as the player moves.
+// The two axes match the directional light camera's lookAt basis.
+const sunOffset = sun.position.clone();
+const lightAxis = sunOffset.clone().normalize();
+const shadowX = new T.Vector3().crossVectors(sun.up, lightAxis).normalize();
+const shadowY = new T.Vector3().crossVectors(lightAxis, shadowX);
+const shadowCamera = sun.shadow.camera;
+const texelX = (shadowCamera.right - shadowCamera.left) / sun.shadow.mapSize.x;
+const texelY = (shadowCamera.top - shadowCamera.bottom) / sun.shadow.mapSize.y;
+function trackSun(position) {
+  const x = Math.round(position.dot(shadowX) / texelX) * texelX;
+  const y = Math.round(position.dot(shadowY) / texelY) * texelY;
+  sun.target.position.copy(shadowX).multiplyScalar(x)
+    .addScaledVector(shadowY, y)
+    .addScaledVector(lightAxis, Math.round(position.dot(lightAxis)));
+  sun.position.copy(sun.target.position).add(sunOffset);
+}
 scene.add(sun);
 const moveClouds=skybox(scene,sun);
 let classId = 0;
@@ -139,8 +157,9 @@ let exploring = false,
 const skills=powers(scene,world,player,camera,enemies,battle,applyHit,amount=>{
   hp=T.MathUtils.clamp(hp+amount,1,120);
 });
+const primary = id => ["rifle", "pistol", "pistol", "smg"][id];
 function equip(name) {
-  if (classId && name==="rifle") return;
+  if (name && name!=="pistol" && name!==primary(classId)) return;
   dropAim();
   if (weapon) {
     inventory[weapon].ammo = ammo;
@@ -205,7 +224,7 @@ function command(code) {
     if (inside) return openPanel(inside);
   }
   if (code === "KeyH") equip(weapon ? null : lastWeapon);
-  if (code === "Digit1") equip("rifle");
+  if (code === "Digit1") equip(primary(classId));
   if (code === "Digit2") equip("pistol");
   if (code === "KeyE") action = true;
 }
@@ -244,7 +263,7 @@ function show(status) {
     titles[status] +
     "</strong><em>" +
     labels[status] +
-    (classId?"　 ·　 CLICK / A</em><p>Pistol only · H / B draw · R / X reload<br>Z / X or D-pad left / right select · G / D-pad down use<br>"+(classId===2?"V dash · B roll<br>":"")+"Tab map · E interact · K classes<br>F / Back · ":
+    (classId?"　 ·　 CLICK / A</em><p>"+(classId===3?"1 SMG · 2 pistol · Y switch":"Pistol only")+" · H / B draw · R / X reload<br>Z / X or D-pad left / right select · G / D-pad down use<br>"+(classId===2?"V dash · B roll<br>":"")+"Tab map · E interact · K classes<br>F / Back · ":
     "　 ·　 CLICK / A</em><p>WASD / L move　 Mouse / R look　 Click / RT fire　 R / X reload<br>Hold right mouse / LT to aim down sights<br>Shift / LS sprint　 Space / A jump　 Hold C / LB to orbit<br>1 / 2 or Y switch　 H / B holster or draw　 E / RB doors and lift<br>Tab / Back map　 Lift · Click or digits / D-pad + A<br>K / Y classes　 F / Back · ") +
     (exploring ? "Return to contracts" : "Explore without enemies") +
     "<br>K / Right stick click during play · Switch class and restart" +
@@ -273,9 +292,10 @@ function reset(n, keepBodies = false) {
   trigger = false;
   inventory = {
     rifle: { ammo: 28, reserve: 140, capacity: 28 },
+    smg: { ammo: 32, reserve: 160, capacity: 32 },
     pistol: { ammo: 12, reserve: 60, capacity: 12 },
   };
-  equip(classId ? "pistol" : "rifle");
+  equip(primary(classId));
   cool = 0;
   const wave = n
     ? [
@@ -306,14 +326,14 @@ function reset(n, keepBodies = false) {
   show(n ? "next" : "ready");
 }
 const roster = $("roster");
-const choices = ["Warrior","Mage","Martial Artist"];
+const choices = ["Soldier","Mage","Martial Artist","Medic"];
 let preview = 0;
 function previewClass(id) {
   if(!player.available[id]) return;
   preview=id;
   player.select(id);
   sights.setBareArms(id === 2 ? player.bareArms : null);
-  player.equip(id?"pistol":"rifle");
+  player.equip(id===3 ? null : primary(id));
   player.rotation.y=0;
 }
 function selectClass(id){
@@ -345,7 +365,7 @@ function pickClass(){
 roster.replaceChildren(...choices.map((name,i)=>{
   const row=document.createElement("button");
   row.disabled=!player.available[i];
-  const feature=["Rifle and pistol · Sustained fire","Pistol · Elemental spells","Pistol · Chi strikes and evasive movement"][i];
+  const feature=["Rifle and pistol · Sustained fire","Pistol · Elemental spells","Pistol · Chi strikes and evasive movement","SMG and pistol · Heal, regenerate and sedate"][i];
   row.innerHTML="<small>0"+(i+1)+"</small><span>"+name+"</span><p>"+(row.disabled?"Model unavailable":feature)+"</p>";
   row.onfocus=()=>previewClass(i);
   row.onmouseenter=()=>{if(document.activeElement!==seedField)row.focus()};
@@ -354,7 +374,7 @@ roster.replaceChildren(...choices.map((name,i)=>{
 }));
 function cycleClass(dir){
   let id=preview;
-  do id=(id+dir+3)%3; while(!player.available[id]);
+  do id=(id+dir+choices.length)%choices.length; while(!player.available[id]);
   roster.children[id].focus();
 }
 reset(0);
@@ -419,7 +439,7 @@ window.onkeydown = (e) => {
   if(state==="select"){
     if($("seedForm").contains(e.target))return;
     if(e.repeat)return;
-    if(/^[123]$/.test(e.key))selectClass(+e.key-1);
+    if(/^[1234]$/.test(e.key))selectClass(+e.key-1);
     else if(e.key==="ArrowUp"||e.key==="ArrowDown")cycleClass(e.key==="ArrowUp"?-1:1);
     return;
   }
@@ -517,13 +537,12 @@ function view() {
   const clipped = world.clip(pivot, camera.position);
   const tooClose = clipped && camera.position.distanceToSquared(pivot) < 0.85 ** 2;
   player.visible = !tooClose && (orbit || focus < 0.55);
-  sun.target.position.copy(p);
-  sun.position.copy(p).add(new T.Vector3(12, 40, -22));
+  trackSun(p);
   camera.updateMatrixWorld();
 }
 function shoot() {
   world.crowd.alarm(p);
-  cool = weapon === "pistol" ? 0.32 : 0.112;
+  cool = weapon === "pistol" ? 0.32 : weapon === "smg" ? 0.078 : 0.112;
   recoil = weapon === "pistol" ? 0.27 : 0;
   ammo--;
   if (aiming) sights.fire(weapon);
@@ -542,9 +561,10 @@ function applyHit(target,point,power) {
   if(!enemies.includes(target))return;
   hit=0.12;
   target.stun=0.32;
-  audio.enemy(target.health <= power ? "death" : "hit", target, p, yaw);
+  const lethal = damageEnemy(target, power);
+  audio.enemy(lethal ? "death" : "hit", target, p, yaw);
   fx.impact(point, ["construct", "drone"].includes(target.type));
-  if ((target.health -= power) <= 0) {
+  if (lethal) {
     battle.kill(target);
     enemies.splice(enemies.indexOf(target), 1);
     if (!enemies.length) {
@@ -571,7 +591,7 @@ function tick(dt) {
     buttons[12]=button(12); buttons[13]=button(13);
     if(a&&!previous) selectClass(preview);
     previous=a;
-    if(state==="select")player.animate(preview?"pistol_idle":"rifle_idle",dt);
+    if(state==="select")player.animate(preview===3?"idle.001":primary(preview)+"_idle",dt);
     return;
   }
   if(state!=="playing"){
@@ -720,8 +740,8 @@ function tick(dt) {
         reserve -= count;
       }
     } else if (!ammo && !reserve) {
-      const other = weapon === "pistol" ? "rifle" : "pistol";
-      if (classId) equip(null);
+      const other = weapon === "pistol" ? primary(classId) : "pistol";
+      if (primary(classId)==="pistol") equip(null);
       else if (inventory[other].ammo + inventory[other].reserve) equip(other);
       else show("empty");
     } else if (
@@ -733,7 +753,7 @@ function tick(dt) {
     } else if (
       !orbit &&
       firing &&
-      (weapon === "rifle" || !trigger || pressed) &&
+      (weapon !== "pistol" || !trigger || pressed) &&
       cool <= 0
     )
       shoot();
@@ -791,7 +811,7 @@ function hud() {
     weapon === "pistol"
       ? "PISTOL  /  SEMI"
       : weapon
-        ? "RAVEN-9  /  AUTO"
+        ? (weapon==="smg" ? "SMG  /  AUTO" : "RAVEN-9  /  AUTO")
         : "HOLSTERED · H / B";
   $("district").textContent = world.sites.hint(p);
   ctx.fillStyle = "#0a111bf5";

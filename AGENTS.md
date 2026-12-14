@@ -8,7 +8,7 @@ Review the JPG and MP4 in examples/ before changing the look. Preserve those fil
 
 ## Gameplay
 
-Start with Warrior, Mage or Martial Artist. The latter two have pistol-only loadouts. Use K or Y at the briefing to reselect. During play, K or right stick click opens class selection and choosing a class restarts the first contract. Free roam has infinite stamina. Cycle powers with Z/X, the wheel or D-pad left/right. G or D-pad down activates a power. V dashes and B rolls for the Martial Artist. Copy mage.glb, martialartist3.glb and audio/Player_Cast_Fire_01.wav from the local tbc-rust assets/tbc directory into public/local before building. Preserve public/class-credits.txt.
+Start with Soldier, Mage, Martial Artist or Medic. Mage and Martial Artist use pistols. Medic uses an SMG and pistol with First Aid, Regeneration and Sedative. Rebuild the animated Medic with node retarget-medic.mjs and the original Medic.glb from the-hollow-city/examples. Use K or Y at the briefing to reselect. During play, K or right stick click opens class selection and choosing a class restarts the first contract. Free roam has infinite stamina. Cycle powers with Z/X, the wheel or D-pad left/right. G or D-pad down activates a power. V dashes and B rolls for the Martial Artist. Copy mage.glb, martialartist3.glb and audio/Player_Cast_Fire_01.wav from the local tbc-rust assets/tbc directory into public/local before building. Preserve public/class-credits.txt.
 
 - Mr Johnson gives missions. Make objectives, progress, success and retries clear.
 - Support WASD and mouse plus Xbox 360 controllers through the browser Gamepad API. Keep the entire mission loop accessible with either input method.
@@ -36,6 +36,6 @@ The expansion uses the original Unreal project. Run `export_expansion.py`, `expo
 
 One world unit equals one metre. The district spans −500 to +500 on X and Z. Use the City Seed form or `?seed=delta-23` to reproduce a layout. An empty seed or `classic` selects the original layout. The 100 m planning tiles can share a larger block. Use `cityPlan` in `city-plan.js` for streets, traffic, terrain and maps. Keep the central mission avenues clear. Use independent seeded streams for new scenery and run `node --test lots.test.js` after generator changes. Shift or left stick click sprints, Space or A jumps, and holding C or LB orbits the camera.
 
-The browser loads local GLBs under `public/`. Warrior3 supplies the animated character and warrior-rifle supplies the hand attachment. Measure skinned models after updating the posed skeleton. The optional Unreal Python script `export_city.py` regenerates geometry from City_Assets_Kit and Mega_City. Three.js supplies the facade and street materials.
+The browser loads local GLBs under `public/`. The Soldier asset warrior3 supplies the animated character and warrior-rifle supplies the hand attachment. Measure skinned models after updating the posed skeleton. The optional Unreal Python script `export_city.py` regenerates geometry from City_Assets_Kit and Mega_City. Three.js supplies the facade and street materials.
 
 Run `npm ci` then `npm run dev`. Run `npm run build` before handing off changes. Test the opening view, mission acceptance, movement, aiming, firing, reloading, defeat and completion in a WebGL browser. Report any hardware checks you could not perform.

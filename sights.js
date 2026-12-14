@@ -19,7 +19,7 @@ export function createSights(models) {
   }
   // The shoulder model shares the original material with this clone.
   // Keep transitions from fading the pistol carried by the character.
-  models.pistol.traverse((o) => {
+  for(const asset of [models.pistol,models.smg])asset.traverse((o) => {
     if (o.isMesh) o.material = o.material.clone();
   });
   const hands = pistolHands(view, models.pistol);
@@ -39,6 +39,7 @@ export function createSights(models) {
   function pose(weapon) {
     const pistol = weapon === "pistol";
     const model = models[weapon];
+    const smg=weapon==="smg";
     if (pistol && hands) {
       model.add(muzzle);
       muzzle.position.set(0, 0.05, 0.15);
@@ -46,12 +47,12 @@ export function createSights(models) {
     }
     model.position.set(
       0,
-      (pistol ? -0.08 : -0.135) - kick * 0.006,
-      (pistol ? -0.31 : -0.205) + kick * 0.026,
+      (pistol ? -0.08 : smg ? -.126 : -0.135) - kick * 0.006,
+      (pistol ? -0.31 : smg ? -.446 : -0.205) + kick * 0.026,
     );
     model.rotation.x = kick * (pistol ? 0.075 : 0.026);
     model.add(muzzle);
-    muzzle.position.set(0, pistol ? 0.05 : 0.084, pistol ? 0.15 : 0.49);
+    muzzle.position.set(0, pistol ? 0.05 : smg ? .065 : 0.084, pistol ? 0.15 : smg ? .29 : 0.49);
   }
   return {
     setBareArms(arms) {
@@ -72,7 +73,8 @@ export function createSights(models) {
       camera.updateProjectionMatrix();
       models.rifle.visible = weapon === "rifle" && alpha > 0.01;
       models.pistol.visible = weapon === "pistol" && alpha > 0.01;
-      for (const model of [models.rifle, models.pistol]) model.traverse((o) => {
+      models.smg.visible = weapon === "smg" && alpha > 0.01;
+      for (const model of Object.values(models)) model.traverse((o) => {
         if (!o.isMesh) return;
         for (const material of Array.isArray(o.material) ? o.material : [o.material]) {
           if (material.userData.sightOpacity === undefined) {
