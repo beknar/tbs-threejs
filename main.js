@@ -1,3 +1,6 @@
+import { powers } from "./powers.js";
+import { citizens } from "./citizens.js";
+import { atlas } from "./atlas.js";
 import * as T from "three";
 import { combat, Stamina } from "./combat.js";
 import { createSights } from "./sights.js";
@@ -7,6 +10,7 @@ import { agent, creature } from "./models.js";
 import { effects } from "./effects.js";
 import { opponent } from "./kit.js";
 import { city } from "./art.js";
+import { normalizeSeed } from "./city-plan.js";
 const $ = (id) => document.getElementById(id);
 const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(51, 1, 0.04, 230);
@@ -38,16 +42,47 @@ Object.assign(sun.shadow.camera, {
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.normalBias = 0.025;
 scene.add(sun);
-const world = city(scene),
+let classId = 0;
+const seedField=$("citySeed");
+const seed=normalizeSeed(new URL(location.href).searchParams.get("seed"));
+seedField.value=seed;
+function generateCity(value) {
+  const url=new URL(location.href);
+  url.searchParams.delete("city");
+  url.searchParams.set("seed",normalizeSeed(value));
+  location.assign(url);
+}
+$("seedForm").onsubmit=e=>{
+  e.preventDefault();
+  generateCity(seedField.value);
+};
+$("shuffle").onclick=()=>generateCity(crypto.getRandomValues(new Uint32Array(1))[0].toString(36));
+const seattle=new URL(location.href).searchParams.get("city")==="seattle";
+const world = seattle ? (await import("./seattle.js")).seattleCity(scene) : city(scene,seed),
   player = agent(),
   p = player.position;
+if(seattle){
+  $("location").textContent="THE BEAUTIFUL SYNDICATE　 /　 WESTLAKE PARK";
+  $("osm").hidden=false;
+  $("seattle").textContent="Seattle · Current city";
+}
+world.crowd=citizens(scene,world);
+const cityMap = atlas(world.sites.sites,p,world.plan);
+function toggleMap() {
+  cityMap.toggle();
+  keys.clear();
+  down = pressed = rightHeld = jump = action = false;
+  dropAim();
+}
 scene.add(player);
 scene.add(sun.target);
 const fx = effects(scene, player.muzzle);
 let stamina = new Stamina();
 let clearedIn = 0;
-const battle = combat(scene, world, fx, p, camera, (amount) => {
+const battle = combat(scene, world, fx, p, camera, (amount,attacker) => {
   if (state !== "playing") return;
+  amount=skills.incoming(amount,attacker,hp);
+  if(amount===0)return;
   hp = Math.max(0, hp - amount);
   damage = 0.4;
   audio.injured();
@@ -57,13 +92,15 @@ const sights = createSights(player.sights);
 let aiming = false,
   walking = false,
   rightHeld = false,
-  focus = 0;
+  focus = 0,
+  aimProgress = 0;
 function dropAim() {
   aiming = false;
-  focus = 0;
+  focus = aimProgress = 0;
   player.visible = true;
 }
 let vertical = 0,
+  supportHeight = 0,
   orbit = false,
   spin = 0,
   tilt = 0,
@@ -95,7 +132,11 @@ let weapon = "rifle",
 let exploring = false,
   recoil = 0,
   pressed = false;
+const skills=powers(scene,world,player,camera,enemies,battle,applyHit,amount=>{
+  hp=T.MathUtils.clamp(hp+amount,1,120);
+});
 function equip(name) {
+  if (classId && name==="rifle") return;
   dropAim();
   if (weapon) {
     inventory[weapon].ammo = ammo;
@@ -111,13 +152,62 @@ function equip(name) {
   reload = recoil = 0;
   down = pressed = false;
 }
+const panel = $("floors");
+let cabin, restoreMouse;
+function closePanel(target) {
+  const current = cabin;
+  panel.close();
+  cabin = null;
+  if (target !== undefined) current.go(target);
+  if (restoreMouse && document.hasFocus()) document.body.requestPointerLock();
+}
+$("cancelLift").onclick = () => closePanel();
+panel.oncancel = e => { e.preventDefault(); closePanel(); };
+function openPanel(inside) {
+  cabin = inside;
+  restoreMouse = !!document.pointerLockElement;
+  keys.clear();
+  down = pressed = rightHeld = jump = action = false;
+  dropAim();
+  $("liftName").textContent = inside.name + "  /  ELEVATOR";
+  const rows = inside.levels.map((_,i)=>i).reverse().map(i => {
+    const row = document.createElement("button");
+    row.disabled = i === inside.current;
+    const label = row.disabled ? "You are here" : i ? "Floor "+(i+1) : "Lobby · Street";
+    row.innerHTML = "<strong>"+String(i+1).padStart(2,"0")+"</strong>"+label;
+    row.onclick = () => closePanel(i);
+    return row;
+  });
+  $("destinations").replaceChildren(...rows);
+  panel.querySelector("p").textContent = "Select with 1–"+Math.min(9,inside.levels.length)+", arrow keys or click a floor.";
+  panel.showModal();
+  if (restoreMouse) document.exitPointerLock();
+  rows.find(row=>!row.disabled).focus();
+}
+function cycleFloor(direction) {
+  const rows = [...panel.querySelectorAll("#destinations button:enabled")];
+  rows[(rows.indexOf(document.activeElement)+direction+rows.length)%rows.length].focus();
+}
 function command(code) {
+  if(classId && !world.sites.riding){
+    if(code==="KeyZ")skills.cycle(-1);
+    if(code==="KeyX")skills.cycle(1);
+    if(code==="KeyG")skills.cast();
+    if(classId===2 && code==="KeyV")skills.cast("Dash");
+    if(classId===2 && code==="KeyB")skills.cast("Roll");
+  }
+  if (code==="KeyE" || code==="KeyQ") {
+    const inside = world.sites.cabin(p);
+    if (inside) return openPanel(inside);
+  }
   if (code === "KeyH") equip(weapon ? null : lastWeapon);
   if (code === "Digit1") equip("rifle");
   if (code === "Digit2") equip("pistol");
   if (code === "KeyE") action = true;
 }
 function show(status) {
+  if(cityMap.open) toggleMap();
+  $("powers").hidden=true;
   rightHeld = false;
   dropAim();
   audio.mission(
@@ -150,8 +240,10 @@ function show(status) {
     titles[status] +
     "</strong><em>" +
     labels[status] +
-    "　 ·　 CLICK / A</em><p>WASD / L move　 Mouse / R look　 Click / RT fire　 R / X reload<br>Hold right mouse / LT to aim down sights<br>Shift / LS sprint　 Space / A jump　 Hold C / LB to orbit<br>1 / 2 or Y switch　 H / B holster or draw　 E / RB lift<br>F / Back · " +
+    (classId?"　 ·　 CLICK / A</em><p>Pistol only · H / B draw · R / X reload<br>Z / X or D-pad left / right select · G / D-pad down use<br>"+(classId===2?"V dash · B roll<br>":"")+"Tab map · E interact · K classes<br>F / Back · ":
+    "　 ·　 CLICK / A</em><p>WASD / L move　 Mouse / R look　 Click / RT fire　 R / X reload<br>Hold right mouse / LT to aim down sights<br>Shift / LS sprint　 Space / A jump　 Hold C / LB to orbit<br>1 / 2 or Y switch　 H / B holster or draw　 E / RB doors and lift<br>Tab / Back map　 Lift · Click or digits / D-pad + A<br>K / Y classes　 F / Back · ") +
     (exploring ? "Return to contracts" : "Explore without enemies") +
+    "<br>K / Right stick click during play · Switch class and restart" +
     "</p>";
 }
 function reset(n, keepBodies = false) {
@@ -170,6 +262,7 @@ function reset(n, keepBodies = false) {
   p.set(0, 0, 11);
   yaw = pitch = cool = reload = damage = hit = 0;
   hp = 120;
+  skills.reset(classId);
   world.sites.reset();
   weapon = null;
   action = false;
@@ -178,7 +271,7 @@ function reset(n, keepBodies = false) {
     rifle: { ammo: 28, reserve: 140, capacity: 28 },
     pistol: { ammo: 12, reserve: 60, capacity: 12 },
   };
-  equip("rifle");
+  equip(classId ? "pistol" : "rifle");
   cool = 0;
   const wave = n
     ? [
@@ -208,7 +301,60 @@ function reset(n, keepBodies = false) {
   }
   show(n ? "next" : "ready");
 }
+const roster = $("roster");
+const choices = ["Warrior","Mage","Martial Artist"];
+let preview = 0;
+function previewClass(id) {
+  if(!player.available[id]) return;
+  preview=id;
+  player.select(id);
+  sights.setBareArms(id === 2 ? player.bareArms : null);
+  player.equip(id?"pistol":"rifle");
+  player.rotation.y=0;
+}
+function selectClass(id){
+  if(!player.available[id]) return;
+  classId=id;
+  previewClass(id);
+  $("classes").hidden=true;
+  reset(0);
+}
+function pickClass(){
+  if(cityMap.open) toggleMap();
+  if(panel.open) {
+    restoreMouse=false;
+    closePanel();
+  }
+  down = pressed = rightHeld = jump = action = false;
+  $("classes").querySelector("h1").textContent = state==="playing" || state==="paused"
+    ? "Choose to restart" : "Choose your class";
+  p.set(0,0,11);
+  if(document.pointerLockElement) document.exitPointerLock();
+  state="select";
+  $("classes").hidden=false;
+  $("brief").hidden=true;
+  keys.clear();
+  dropAim();
+  previewClass(classId);
+  roster.children[classId].focus();
+}
+roster.replaceChildren(...choices.map((name,i)=>{
+  const row=document.createElement("button");
+  row.disabled=!player.available[i];
+  const feature=["Rifle and pistol · Sustained fire","Pistol · Elemental spells","Pistol · Chi strikes and evasive movement"][i];
+  row.innerHTML="<small>0"+(i+1)+"</small><span>"+name+"</span><p>"+(row.disabled?"Model unavailable":feature)+"</p>";
+  row.onfocus=()=>previewClass(i);
+  row.onmouseenter=()=>{if(document.activeElement!==seedField)row.focus()};
+  row.onclick=()=>selectClass(i);
+  return row;
+}));
+function cycleClass(dir){
+  let id=preview;
+  do id=(id+dir+3)%3; while(!player.available[id]);
+  roster.children[id].focus();
+}
 reset(0);
+pickClass();
 function toggleExplore(mouse) {
   clearedIn = 0;
   if (exploring) {
@@ -222,6 +368,7 @@ function toggleExplore(mouse) {
   battle.clear(true);
   enemies.length = 0;
   exploring = true;
+  stamina = new Stamina();
   equip(null);
   show("playing");
   if (mouse) document.body.requestPointerLock();
@@ -234,6 +381,7 @@ function start(mouse) {
   if (mouse) document.body.requestPointerLock();
 }
 window.onmousedown = (e) => {
+  if (state==="select" || cityMap.open || panel.open) return;
   if (e.button === 2 && state === "playing") {
     rightHeld = true;
     return;
@@ -245,18 +393,48 @@ window.onmousedown = (e) => {
   else document.body.requestPointerLock();
 };
 window.oncontextmenu = (e) => e.preventDefault();
+window.addEventListener("wheel",e=>{
+  if(state==="playing" && classId && !cityMap.open && !panel.open){
+    e.preventDefault();
+    skills.cycle(Math.sign(e.deltaY));
+  }
+},{passive:false});
 window.onmouseup = (e) => {
   if (e.button === 0) down = false;
   if (e.button === 2) rightHeld = false;
 };
 document.onpointerlockchange = () => {
-  if (!document.pointerLockElement && state === "playing") show("paused");
+  if (!panel.open && !document.pointerLockElement && state === "playing") show("paused");
 };
 window.onblur = () => {
+  if (panel.open) closePanel();
   keys.clear();
   if (state === "playing") show("paused");
 };
 window.onkeydown = (e) => {
+  if(state==="select"){
+    if($("seedForm").contains(e.target))return;
+    if(e.repeat)return;
+    if(/^[123]$/.test(e.key))selectClass(+e.key-1);
+    else if(e.key==="ArrowUp"||e.key==="ArrowDown")cycleClass(e.key==="ArrowUp"?-1:1);
+    return;
+  }
+  if (!e.repeat && e.code==="KeyK") return pickClass();
+  if (!panel.open && state==="playing" && e.code==="Tab") {
+    e.preventDefault();
+    if(!e.repeat) toggleMap();
+    return;
+  }
+  if (cityMap.open) {
+    keys.add(e.code);
+    return;
+  }
+  if (panel.open) {
+    if (!e.repeat && /^[1-9]$/.test(e.key) && Number(e.key)<=cabin.levels.length) closePanel(Number(e.key)-1);
+    else if (e.key==="ArrowUp" || e.key==="ArrowDown")
+      cycleFloor(e.key==="ArrowUp" ? -1 : 1);
+    return;
+  }
   if (!e.repeat) audio.unlock();
   if (state !== "playing" && e.code === "KeyF" && !e.repeat) {
     toggleExplore(true);
@@ -270,6 +448,7 @@ window.onkeydown = (e) => {
 };
 window.onkeyup = (e) => keys.delete(e.code);
 window.onmousemove = (e) => {
+  if(cityMap.open) return;
   if (document.pointerLockElement && state === "playing") {
     if (orbit || keys.has("KeyC")) {
       spin -= e.movementX * 0.004;
@@ -291,25 +470,39 @@ function move(pos, x, z) {
         Math.hypot(o.position.x - pos.x, o.position.z - pos.z) < 0.78,
     );
   const old = pos.clone();
-  pos.x = T.MathUtils.clamp(pos.x + x, -500, 500);
+  const limit=world.plan.extent??500;
+  pos.x = T.MathUtils.clamp(pos.x + x, -limit, limit);
   if (!valid()) pos.x = old.x;
-  pos.z = T.MathUtils.clamp(pos.z + z, -500, 500);
+  pos.z = T.MathUtils.clamp(pos.z + z, -limit, limit);
   if (!valid()) pos.z = old.z;
 }
 function view() {
+  if(state==="select"){
+    const offset=Math.min(1.45,camera.aspect*0.74);
+    camera.position.set(p.x+offset,p.y+1.13,p.z-2.75);
+    camera.lookAt(p.x+offset,p.y+0.95,p.z);
+    camera.updateMatrixWorld();
+    return;
+  }
   player.rotation.y = yaw;
   const fov = 51 - focus * (weapon === "pistol" ? 12 : 19);
   if (camera.fov !== fov) {
     camera.fov = fov;
     camera.updateProjectionMatrix();
   }
-  player.visible = !aiming;
+  // Travel alongside the shoulder first. Only turn inward once the
+  // third-person rig is out of view, including on a reversed transition.
+  const shoulder = Math.min(0.73, camera.aspect * 0.48);
+  const clearance = T.MathUtils.lerp(
+    shoulder, Math.max(shoulder, 0.62), T.MathUtils.smoothstep(focus, 0, 0.4),
+  );
+  const inward = T.MathUtils.smoothstep(focus, 0.55, 1);
   camera.rotation.set(orbit ? tilt : pitch, orbit ? yaw + spin : yaw, 0, "YXZ");
   camera.position
     .set(
-      orbit ? 0 : Math.min(0.73, camera.aspect * 0.48),
+      orbit ? 0 : T.MathUtils.lerp(clearance, 0.42, inward),
       0,
-      orbit ? 3.2 : aiming ? 0 : 1.78,
+      orbit ? 3.2 : 1.78 * (1 - focus),
     )
     .applyQuaternion(camera.quaternion)
     .add(p);
@@ -317,12 +510,15 @@ function view() {
   pivot.y += orbit ? 0.94 : 1.49;
   camera.position.y += pivot.y - p.y;
   camera.position.y = Math.max(0.22, camera.position.y);
-  world.clip(pivot, camera.position);
+  const clipped = world.clip(pivot, camera.position);
+  const tooClose = clipped && camera.position.distanceToSquared(pivot) < 0.85 ** 2;
+  player.visible = !tooClose && (orbit || focus < 0.55);
   sun.target.position.copy(p);
   sun.position.copy(p).add(new T.Vector3(12, 40, -22));
   camera.updateMatrixWorld();
 }
 function shoot() {
+  world.crowd.alarm(p);
   cool = weapon === "pistol" ? 0.32 : 0.112;
   recoil = weapon === "pistol" ? 0.27 : 0;
   ammo--;
@@ -336,11 +532,14 @@ function shoot() {
   if (world.clip(camera.position, result.point.clone())) return;
   let target = result.object;
   while (target.parent !== scene) target = target.parent;
-  hit = 0.12;
-  target.stun = 0.32;
-  const power = weapon === "pistol" ? 2 : 1;
+  applyHit(target,result.point,weapon==="pistol"?2:1);
+}
+function applyHit(target,point,power) {
+  if(!enemies.includes(target))return;
+  hit=0.12;
+  target.stun=0.32;
   audio.enemy(target.health <= power ? "death" : "hit", target, p, yaw);
-  fx.impact(result.point, ["construct", "drone"].includes(target.type));
+  fx.impact(point, ["construct", "drone"].includes(target.type));
   if ((target.health -= power) <= 0) {
     battle.kill(target);
     enemies.splice(enemies.indexOf(target), 1);
@@ -355,8 +554,49 @@ function tick(dt) {
   const button = (i) => pad?.buttons[i]?.pressed,
     axis = (i) => (Math.abs(pad?.axes[i]) > 0.16 ? pad.axes[i] : 0);
   const a = button(0);
-  if (button(8) && !buttons[8] && state !== "playing") toggleExplore(false);
+  const switchClass = button(11) && !buttons[11];
+  buttons[11] = button(11);
+  if(state==="playing" && switchClass) {
+    previous=a;
+    return pickClass();
+  }
+  if(state==="select"){
+    buttons[3]=button(3);
+    if(button(12)&&!buttons[12]) cycleClass(-1);
+    if(button(13)&&!buttons[13]) cycleClass(1);
+    buttons[12]=button(12); buttons[13]=button(13);
+    if(a&&!previous) selectClass(preview);
+    previous=a;
+    if(state==="select")player.animate(preview?"pistol_idle":"rifle_idle",dt);
+    return;
+  }
+  if(state!=="playing"){
+    const select=button(3) && !buttons[3];
+    buttons[3]=button(3);
+    if(select){pickClass();return}
+  }
+  if (panel.open) {
+    const confirm = (a&&!previous) || (button(5)&&!buttons[5]);
+    const cancel = button(1)&&!buttons[1];
+    if (button(12)&&!buttons[12]) cycleFloor(-1);
+    if (button(13)&&!buttons[13]) cycleFloor(1);
+    previous = a;
+    for (const i of [1,5,12,13]) buttons[i]=button(i);
+    if (cancel) closePanel();
+    else if (confirm) document.activeElement.click();
+    return;
+  }
+  if (button(8) && !buttons[8]) {
+    if (state==="playing") toggleMap();
+    else toggleExplore(false);
+  }
   buttons[8] = button(8);
+  if(cityMap.open) {
+    cityMap.draw(dt,keys,button,axis,yaw);
+    previous=a;
+    buttons[12]=button(12);
+    return;
+  }
   if (button(9) && !buttons[9] && state === "playing") show("paused");
   buttons[9] = button(9);
   if (a && !previous) {
@@ -379,17 +619,27 @@ function tick(dt) {
     [3, lastWeapon === "pistol" ? "Digit1" : "Digit2"],
     [1, "KeyH"],
     [5, "KeyE"],
+    [12, "KeyQ"],
+    [14,"KeyZ"],[15,"KeyX"],[13,"KeyG"],
   ]) {
     if (button(index) && !buttons[index]) command(code);
     buttons[index] = button(index);
+    if (panel.open) return;
   }
+  skills.update(dt);
+  if(clearedIn>0)return;
   world.vehicles.update(dt, time, p, enemies);
   const wasRiding = world.sites.riding;
   world.sites.update(p, dt, action);
+  world.crowd.update(p,dt);
   action = false;
   orbit = keys.has("KeyC") || !!button(4);
-  aiming = !!weapon && !orbit && reload <= 0 && (rightHeld || !!button(6));
-  focus = T.MathUtils.damp(focus, aiming ? 1 : 0, 22, dt);
+  aiming = !!weapon && !skills.active && !orbit && reload <= 0 && (rightHeld || !!button(6));
+  if(classId) player.showSidearm(weapon==="pistol" && !skills.active);
+  aimProgress = orbit ? 0 : T.MathUtils.clamp(
+    aimProgress + (aiming ? dt : -dt) / 0.26, 0, 1,
+  );
+  focus = T.MathUtils.smoothstep(aimProgress, 0, 1);
   if (orbit) {
     spin -= axis(2) * dt * 3;
     tilt = T.MathUtils.clamp(tilt - axis(3) * dt * 2, -1.3, 0.24);
@@ -416,7 +666,8 @@ function tick(dt) {
   if (!wasRiding && !world.sites.riding) {
     const grounded = vertical === 0;
     move(p, v.x * step, v.z * step);
-    const ground = world.sites.floor(p);
+    const ground = world.sites.floor(p, grounded ? before.y : supportHeight);
+    supportHeight = ground;
     if (jump && grounded) vertical = 6.6;
     if (vertical !== 0) {
       vertical -= 17 * dt;
@@ -430,7 +681,7 @@ function tick(dt) {
       !grounded && !vertical,
     );
   } else vertical = 0;
-  stamina.update(
+  if (!exploring) stamina.update(
     dt,
     run && Math.hypot(p.x - before.x, p.z - before.z) > 0.0001,
   );
@@ -447,14 +698,14 @@ function tick(dt) {
         ? "pistol_fire"
         : weapon + "_" + locomotion;
   player.animate(
-    animation,
+    skills.clip ?? animation,
     dt * (reload > 0 ? 1.7 : animation === "pistol_fire" ? 2.8 : 1),
   );
   view();
   damage -= dt;
   hit -= dt;
   cool -= dt;
-  const firing = down || pressed || button(7);
+  const firing = !skills.active && (down || pressed || button(7));
   if (weapon) {
     const capacity = inventory[weapon].capacity;
     if (reload > 0) {
@@ -466,7 +717,8 @@ function tick(dt) {
       }
     } else if (!ammo && !reserve) {
       const other = weapon === "pistol" ? "rifle" : "pistol";
-      if (inventory[other].ammo + inventory[other].reserve) equip(other);
+      if (classId) equip(null);
+      else if (inventory[other].ammo + inventory[other].reserve) equip(other);
       else show("empty");
     } else if (
       reserve &&
@@ -501,7 +753,7 @@ function tick(dt) {
     e.stun = Math.max(0, e.stun - dt);
     e.rotation.order = "YXZ";
     e.rotation.x = -0.18 * Math.sin((Math.PI * e.stun) / 0.32);
-    battle.update(e, dt, range, d, move, yaw);
+    battle.update(e, dt*skills.speed(e), range, d, move, yaw);
     if (state !== "playing") return;
   }
 }
@@ -510,17 +762,17 @@ function hud() {
   battle.hud(enemies, state === "playing");
   $("stamina").value = stamina.value;
   $("stamina").classList.toggle("tired", stamina.exhausted);
-  $("energy").textContent =
+  $("energy").textContent = exploring ? "STAMINA  ∞" :
     (stamina.exhausted ? "RECOVERING" : "STAMINA") +
     "  " +
     Math.ceil(stamina.value) +
     "%";
   $("sound").textContent = audio.label();
   document.getElementById("reserve").textContent = reserve;
-  $("hp").textContent = $("life").value = hp;
+  $("hp").textContent = $("life").value = Math.ceil(hp);
   $("ammo").textContent = reload > 0 ? "↻" : ammo;
   $("objective").textContent = exploring
-    ? "Blue entrances · Explore"
+    ? "Mint markers · E / RB for entry"
     : clearedIn > 0
       ? "Area clear"
       : state === "won"
@@ -562,16 +814,23 @@ function hud() {
 }
 world.vehicles.update(0, 0, p, enemies);
 world.sites.update(p, 0, false);
-let last = performance.now();
+let last = performance.now(), fpsSince=last, frames=0;
 renderer.setAnimationLoop((now) => {
   const dt = T.MathUtils.clamp((now - last) / 1000, 0, 0.05);
+  frames++;
+  if(now-fpsSince>=500){
+    $("fps").textContent=Math.round(frames*1000/(now-fpsSince))+" FPS";
+    fpsSince=now; frames=0;
+  }
   fx.update(dt);
   tick(dt);
   last = now;
+  if(cityMap.open) return;
   view();
-  hud();
+  if(state!=="select") hud();
   world.update(p);
   renderer.render(scene, camera);
-  sights.render(renderer, camera, aiming ? weapon : null, dt, walking);
+  const sightAlpha = T.MathUtils.smoothstep(focus, 0.55, 0.95);
+  sights.render(renderer, camera, state!=="select" && sightAlpha ? weapon : null, dt, walking, sightAlpha);
   recordFrame(now);
 });

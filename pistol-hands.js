@@ -46,12 +46,23 @@ export function pistolHands(view, pistol) {
   pistol.updateMatrixWorld(true);
   arms.getObjectByName("hand_r").attach(pistol);
   let stride = 0;
+  let bare = null;
   return {
+    setBareArms(mesh) {
+      bare?.removeFromParent();
+      bare = mesh;
+      if (bare) pistol.add(bare);
+      // Keep the animated bones visible to the mixer and hide only the gloves.
+      fabric.visible = !bare;
+    },
     fire() {
       shot.reset().play();
     },
-    update(active, moving, dt) {
+    update(active, moving, dt, alpha = 1) {
       group.visible = active;
+      fabric.transparent = alpha < 0.999;
+      fabric.opacity = alpha;
+      fabric.depthWrite = alpha >= 0.999;
       if (!active) {
         shot.stop();
         return;

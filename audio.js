@@ -1,6 +1,7 @@
 import { localMedia } from "./media.js";
 // One audio graph for the mission, with separate music and effects levels.
 const samples = {
+  cast: "Player_Cast_Fire_01",
   walk0: "Player_Step_01",
   walk1: "Player_Step_02",
   run0: "Player_Run_01",
@@ -40,7 +41,9 @@ export function unlock() {
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     buffers.set("noise", noise);
     for (const [name, file] of Object.entries(samples)) {
-      fetch("/audio/" + file + ".wav")
+      const url = name==="cast" ? localMedia(file+".wav") : "/audio/" + file + ".wav";
+      if (!url) continue;
+      fetch(url)
         .then((r) => r.arrayBuffer())
         .then((b) => ctx.decodeAudioData(b))
         .then((b) => buffers.set(name, b))
@@ -80,6 +83,9 @@ function output(source, volume, pan = 0) {
   stereo.pan.value = pan;
   source.connect(gain).connect(stereo).connect(master);
   return gain.gain;
+}
+export function abilitySound(mage) {
+  sample(mage && buffers.has("cast") ? "cast" : "jump",0.52,0,mage?1:0.84);
 }
 function sample(name, volume = 1, pan = 0, rate = 1) {
   if (!buffers.has(name)) return;

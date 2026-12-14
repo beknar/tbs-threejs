@@ -1,4 +1,5 @@
 import * as T from "three";
+
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const loader = new GLTFLoader();
@@ -42,7 +43,7 @@ await Promise.all(
     models[key] = model;
   }),
 );
-export function district(scene, glass, props) {
+export function district(scene, glass, props, sites, roads) {
   const details = [];
   const placed = [];
   for (const name of towers) {
@@ -91,28 +92,37 @@ export function district(scene, glass, props) {
     if (!towers.includes(key)) details.push(model);
     return model;
   }
+  for (const site of sites) {
+    if (site.shape!=="block" || site.levels.length<5) continue;
+    const {x,z,roof,seed:h}=site;
+    const tower = place(towers[h % 3], x, roof, z);
+    tower.scale.multiply(new T.Vector3((site.w-2)/17, 0.18+(h%7)*0.06,(site.d-2)/17));
+    const facadeColors = [0x91b8cb,0xc5b59d,0x9a9f9f,0xa86e4b,0x82949e,0xb8a173,0x647f91,0xa9b8ae,0x7e7387,0xd2c8b4];
+    const shade = facadeColors[(h>>>4) % facadeColors.length];
+    tower.traverse((o) => {
+      if (!o.isMesh) return;
+      o.material = o.material.clone();
+      o.material.color.setHex(shade);
+      o.material.roughness = 0.3 + (Math.abs(h) % 5) * 0.09;
+    });
+  }
   for (let i = -5; i < 5; i++)
     for (let j = -5; j < 5; j++) {
       const x = i * 100 + 50,
         z = j * 100 + 50;
-      for (const a of [-1, 1])
-        for (const b of [-1, 1]) {
-          const h = i * 31 + j * 13 + a * 5 + b * 3 + 900;
-          const tower = place(towers[h % 3], x + a * 18, 8, z + b * 18);
-          tower.scale.y *= 0.46 + (h % 11) * 0.08;
-        }
       for (const s of [-1, 1]) {
         const edge = x + s * 38;
         place("light", edge, 0.11, z, s < 0 ? Math.PI : 0);
-        place("signal", edge, 0.11, z + s * 36, s < 0 ? Math.PI : 0);
-        place("signal", x - s * 36, 0.11, z + s * 38, (-s * Math.PI) / 2);
+        const avenue=roads.x.includes(x+s*50), street=roads.z.includes(z+s*50);
+        if(avenue && street) place("signal", edge, 0.11, z + s * 36, s < 0 ? Math.PI : 0);
+        if(street && roads.x.includes(x-s*50)) place("signal", x - s * 36, 0.11, z + s * 38, (-s * Math.PI) / 2);
         place("bench", edge, 0.11, z + s * 25, s < 0 ? Math.PI : 0);
         place("hydrant", x + s * 39, 0.11, z - s * 32);
-        place("stop", edge, 0.11, z - s * 14, s < 0 ? Math.PI : 0);
-        place("light", x, 0.11, z + s * 38, (-s * Math.PI) / 2);
+        if(avenue) place("stop", edge, 0.11, z - s * 14, s < 0 ? Math.PI : 0);
+        place("light", x+10*s, 0.11, z + s * 38, (-s * Math.PI) / 2);
         for (let k = -36; k < 40; k += 8) {
-          if (s > 0 || i === -5) place("road", x + s * 50, 0.014, z + k);
-          if (s > 0 || j === -5) place("road", x + k, 0.014, z + s * 50);
+          if (avenue && (s > 0 || i === -5)) place("road", x + s * 50, 0.014, z + k);
+          if (street && (s > 0 || j === -5)) place("road", x + k, 0.014, z + s * 50);
         }
       }
     }

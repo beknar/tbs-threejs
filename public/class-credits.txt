@@ -1,0 +1,5 @@
+Mage.glb and MartialArtist3.glb by beknar, from https://github.com/beknar/claude-ue5
+via https://github.com/beknar/tbc-rust. Licensed under CC BY 4.0
+https://creativecommons.org/licenses/by/4.0/
+The browser game adapts these models for class selection and city gameplay.
+Spell and Chi statistics adapted from the source project's docs/classes.md.
