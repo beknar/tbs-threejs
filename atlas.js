@@ -18,7 +18,7 @@ export function atlas(sites, player, plan) {
   window.addEventListener("wheel",e=>{
     if(canvas.hidden) return;
     e.preventDefault();
-    zoom=clamp(zoom*Math.exp(-Math.sign(e.deltaY)*0.18),1,24);
+    zoom=clamp(zoom*Math.exp(-Math.sign(e.deltaY)*0.18),1,plan.extent===2000?96:24);
   },{passive:false});
   return {
     get open(){return !canvas.hidden},
@@ -34,7 +34,7 @@ export function atlas(sites, player, plan) {
       }
       c.setTransform(r,0,0,r,0,0);
       const sidebar=Math.min(235,w*0.31), width=w-sidebar;
-      zoom=clamp(zoom*Math.exp(-axis(3)*dt*2),1,24);
+      zoom=clamp(zoom*Math.exp(-axis(3)*dt*2),1,plan.extent===2000?96:24);
       const half=(plan.extent??500)*1.03;
       const scale=Math.min(width,h)*zoom/(2*half);
       const scroll=(v,input,dim)=>{
@@ -88,6 +88,10 @@ export function atlas(sites, player, plan) {
         c.fillStyle="#64ffce";
         for(const door of s.doors)c.fillRect(X(door.px)-2*scale,Z(door.pz)-1,4*scale,3);
       }
+      if(plan.drawIndoor){
+        c.save();c.translate(X(0),Z(0));c.scale(scale,scale);
+        plan.drawIndoor(c,scale);c.restore();
+      }
       c.save();c.translate(X(player.x),Z(player.z));c.rotate(-yaw);
       c.fillStyle="#fff";c.strokeStyle="#0389b7";c.lineWidth=3;
       c.beginPath();c.moveTo(0,-12);c.lineTo(9,9);c.lineTo(0,5);c.lineTo(-9,9);c.closePath();c.fill();c.stroke();c.restore();
@@ -101,7 +105,7 @@ export function atlas(sites, player, plan) {
       [...key,["▲","You","#fff"],["━","Entrance","#64ffce"]].forEach(([sym,label,color],i)=>{
         line(sym,i+2.4,12,color,size*1.35);line(label,i+2.4,37);
       });
-      line(plan.draw?"Seattle · 2 × 2 km":"Seed · "+plan.seed,15.8,14,"#89e8da");
+      line(plan.draw?plan.label+" · "+plan.extent/500+" km square":"Seed · "+plan.seed,15.8,14,"#89e8da");
       line("WASD / D-pad   Pan",17);
       line("Wheel / R stick   Zoom",18);
       line("Tab / Back   Close",19,14,"#80dcff");

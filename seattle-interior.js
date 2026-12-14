@@ -113,7 +113,8 @@ export function interior(scene,s,level){
         place("chair",x+1.44*side,z+1.72*a,side*Math.PI/2);
       }
     }
-    place("plant",x+side*2.48,z+2.84,0,.7);
+    if(style===1 && !dining)place("console",x+side*2.75,z,-side*Math.PI/2);
+    else place("plant",x+side*2.48,z+2.84,0,.7);
   }
   for(const [i,[x,z,side]] of storey.rooms.entries()){
     const finish=dining?brick:paint;
@@ -144,7 +145,8 @@ export function interior(scene,s,level){
     lift(0);
   }
   for(const [i,[x,z]] of (storey.fixtures??[]).entries()){
-    if(home)place(i%2?"coffee":"sofa",x,z,0,.8);
+    if(i===0)place("console",x,z,0,.91);
+    else if(home)place(i%2?"coffee":"sofa",x,z,0,.8);
     else if(dining){
       block(wood,x,.54,z,1.8,.96,.86);
       block(0xcdbea3,x,1.06,z,1.96,.09,1);

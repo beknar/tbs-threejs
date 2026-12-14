@@ -1,4 +1,4 @@
-"""Build the offline Seattle map. Requires shapely>=2.1 and pyproj."""
+"""Build the offline Seattle or Moscow (--moscow) map. Requires shapely>=2.1 and pyproj."""
 import json, math, re, time, urllib.request
 from collections import defaultdict, Counter
 from pathlib import Path
@@ -11,11 +11,19 @@ from pyproj import Transformer
 
 ROOT = Path(__file__).resolve().parent
 CACHE = ROOT / ".export"
-OUT = ROOT / "cities/seattle"
+import sys
+moscow = "--moscow" in sys.argv
+extent = 2000 if moscow else 1000
+OUT = ROOT / "cities" / ("moscow" if moscow else "seattle")
 OUT.mkdir(parents=True, exist_ok=True)
 CACHE.mkdir(exist_ok=True)
 nodes, ways, rels = {}, {}, {}
-for i in range(2):
+if moscow:
+    import download_moscow
+    files=download_moscow.extracts()
+else:
+    files=[]
+for i in range(0 if moscow else 2):
     for j in range(2):
         x, y = -122.3511+i*.01415, 47.6016+j*.0095
         bbox = ",".join("%.6f"%k for k in (x,y,x+.01415,y+.0095))
@@ -28,6 +36,8 @@ for i in range(2):
                 ET.fromstring(body)
                 path.write_bytes(body)
             time.sleep(2)
+        files.append(path)
+for path in files:
         for el in ET.parse(path).getroot():
             if el.tag not in ("way","node","relation"): continue
             tags = {t.get("k"):t.get("v") for t in el.findall("tag")}
@@ -38,13 +48,13 @@ for i in range(2):
                 rels[key]=([(int(p.get("ref")),p.get("role")) for p in el.findall("member")
                             if p.get("type")=="way"],tags)
 
-lon,lat = Polygon([nodes[k][0] for k in ways[8097291][0]]).centroid.coords[0]
+lon,lat = (37.62,55.757) if moscow else Polygon([nodes[k][0] for k in ways[8097291][0]]).centroid.coords[0]
 proj = Transformer.from_crs("EPSG:4326",f"+proj=aeqd +lat_0={lat} +lon_0={lon} +datum=WGS84 +units=m",always_xy=True)
 def project(p):
     x,y=proj.transform(*p)
     return round(x,2),round(-y,2)
 xy = {i:project(p) for i,(p,_) in nodes.items()}
-area = box(-1000,-1000,1000,1000)
+area = box(-extent,-extent,extent,extent)
 def parts(g,kind=Polygon):
     if g.is_empty: return
     if isinstance(g,kind): yield g
@@ -72,6 +82,8 @@ def use(t):
 
 buildings,volumes,parks,roads,coast,trees,signals,paths=[],[],[],[],[],[],[],[]
 piers=[]
+bay=[]
+indoor=[]
 pois,entrances=[],[]
 widths={"motorway":12,"trunk":11,"primary":12,"secondary":11,"tertiary":10,
         "residential":7,"unclassified":7,"service":4,"living_street":5}
@@ -85,6 +97,11 @@ for i,(p,t) in nodes.items():
 
 def polygon(key,p,t):
     if not p.intersects(area): return
+    if moscow and (t.get("natural")=="water" or t.get("waterway")=="riverbank"):
+        bay.append(p.intersection(area))
+    if t.get("indoor") in ("room","corridor","area"):
+        for r in parts(p.intersection(area)):
+            indoor.append([t.get("indoor"),t.get("level","0"),rings(r)])
     if t.get("man_made")=="pier": piers.append(p)
     if t.get("leisure") in ("park","garden","playground") or t.get("landuse") in ("grass","recreation_ground"):
         for g in parts(p.intersection(area)):
@@ -99,7 +116,7 @@ def polygon(key,p,t):
 
 members=set()
 for i,(refs,t) in rels.items():
-    if t.get("type")!="multipolygon" or not {"building","leisure","landuse","building:part"}.intersection(t): continue
+    if t.get("type")!="multipolygon" or not {"building","leisure","landuse","building:part","natural","water","indoor"}.intersection(t): continue
     def outlines(inner):
         return union_all(list(polygonize([LineString([xy[j] for j in ways[k][0]])
             for k,r in refs if k in ways and (r=="inner")==inner])))
@@ -126,11 +143,10 @@ for i,(ids,t) in ways.items():
             roads.append([round(max(3,min(width,22)),1),pts,t.get("name",""),
                           t.get("oneway") in ("yes","1","-1"),h])
 
-bay=[]
 for region in polygonize(union_all([area.boundary,*coast])):
     if region.covers(Point(-999,999)) and region.area<area.area*.5:
         bay.append(region.intersection(area))
-assert bay, "Incomplete Elliott Bay coastline"
+assert bay, "Missing water"
 foot=STRtree([g for _,g,_ in buildings])
 extra=defaultdict(list)
 towers=defaultdict(list)
@@ -147,7 +163,8 @@ shops=STRtree([p for p,_ in pois])
 doors=STRtree(entrances)
 roadTree=STRtree([LineString(r[1]) for r in roads])
 # piers, buildings on pilings and the quays around them are walkable
-wharves=piers+[g.buffer(3.1) for _,g,_ in buildings if g.distance(bay[0])<4]
+waterShape=union_all(bay)
+wharves=piers+[g.buffer(3.1) for _,g,_ in buildings if g.distance(waterShape)<4]
 sea=union_all(bay).difference(union_all(wharves))
 water=[rings(p) for p in parts(set_precision(sea.simplify(.15),.01)) if p.area>15]
 def clearance(i,shape):
@@ -229,7 +246,8 @@ sites=[]
 for i,(key,raw,t) in enumerate(buildings):
     g=raw.simplify(.22)
     if not g.is_valid: g=raw
-    p=max(parts(set_precision(g,.01)),key=lambda a:a.area)
+    p=max(parts(set_precision(g,.01)),key=lambda a:a.area,default=None)
+    if p is None or p.intersection(area).area<.1: continue
     assert p.is_valid and p.area>0
     nearby=[pois[j][1] for j in shops.query(p,predicate="contains")]
     nearby.sort(key=lambda a:(use(a)!=1,a.get("name","")))
@@ -243,7 +261,7 @@ for i,(key,raw,t) in enumerate(buildings):
     height=height or floors*3.75
     floors=min(floors,max(1,int(height/3)))
     # Keep boundary buildings whole for the skyline but fit playable rooms
-    # and the lift inside the actual two-kilometre game square.
+    # and the lift inside the actual game square.
     playable=max(parts(p.intersection(area)),key=lambda a:a.area)
     tower=None
     base=int(number(t.get("building:levels")))
@@ -266,7 +284,7 @@ for i,(key,raw,t) in enumerate(buildings):
     sites.append(dict(id=key,name=name,type=kind,rings=rings(p),height=round(height,2),floors=floors,
         **plan,
         center=[round(cx,2),round(cz,2)],radius=round(center.length,2),angle=round(angle,6),door=door,
-        material=t.get("building:material",""),color=t.get("building:colour",""),
+        roof=t.get("roof:shape",""),roofColor=t.get("roof:colour",""),material=t.get("building:material",""),color=t.get("building:colour",""),
         tenants=[u["name"] for u in nearby[:6]],measured=bool(levels or any("height" in u for u in [t,*extra[i]]))))
 routes=[]
 streets=defaultdict(list)
@@ -279,7 +297,7 @@ for (name,oneway),lines in streets.items():
         coords=points(route)
         if oneway and tuple(coords[0]) in {l.coords[-1] for l in lines}: coords.reverse()
         routes.append([coords,oneway])
-result=dict(center=[lon,lat],source="© OpenStreetMap contributors, ODbL 1.0",sites=sites,roads=roads,routes=routes,
+result=dict(indoor=indoor,center=[lon,lat],source="© OpenStreetMap contributors, ODbL 1.0",sites=sites,roads=roads,routes=routes,
             parks=parks,water=water,trees=trees,signals=signals,paths=paths)
 (OUT/"map.json").write_text(json.dumps(result,ensure_ascii=False,separators=(",",":")),encoding="utf8")
 print(lon,lat,Counter({k:len(v) for k,v in result.items() if isinstance(v,list)}))

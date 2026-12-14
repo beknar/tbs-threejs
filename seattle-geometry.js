@@ -49,7 +49,7 @@ export class Batch {
       for(const {x,y:z} of [a,c,b])this.point(x,y,z,x/3,z/3,color);
     }
     const expected=paths.reduce((sum,ring,i)=>sum+(i?-1:1)*Math.abs(T.ShapeUtils.area(ring)),0);
-    if(Math.abs(area-expected)>.05) throw Error("Incomplete Seattle polygon at "+rings[0][0]);
+    if(Math.abs(area-expected)>.05) throw Error("Incomplete map polygon at "+rings[0][0]);
   }
   ribbon(x,z,u,v,y,width,hex){
     const k=width/(2*Math.hypot(u-x,v-z)),dx=(v-z)*k,dz=(x-u)*k;
@@ -90,6 +90,15 @@ export function facadeMaterial(i){
   b.fillStyle=g;b.fillRect(margin,top,256-margin*2,246-top*2);
   b.fillStyle="#233443";b.fillRect(125,top,6,246-top*2);b.fillRect(margin,top+38,256-margin*2,5);
   b.fillStyle="#ffffff77";b.fillRect(margin-3,248-top,262-margin*2,4);
+  // Cast sill shadows and break up the repeating pane with reflected sky and blinds.
+  const shadow=b.createLinearGradient(0,top,0,top+23);
+  shadow.addColorStop(0,"#101921bb");shadow.addColorStop(1,"#10192100");
+  b.fillStyle=shadow;b.fillRect(margin,top,256-2*margin,23);
+  b.fillStyle="#dee3dc4a";
+  for(let y=top+43;y<top+71;y+=4)b.fillRect(margin,y,124-margin,2);
+  b.fillStyle="#131a2166";b.fillRect(margin-5,252-top,266-margin*2,4);
+  b.fillStyle="#fff6e499";b.fillRect(0,0,256,3);
+  b.fillStyle="#18202777";b.fillRect(0,3,256,5);
   const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;
   map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=4;
   return new T.MeshStandardMaterial({map,vertexColors:true,side:T.DoubleSide});

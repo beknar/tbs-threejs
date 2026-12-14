@@ -111,6 +111,7 @@ export function furniture(name) {
   g.add(assets[name].clone());
   return g;
 }
+assets.console=(await gltf.loadAsync("/console.glb")).scene;
 export function sidearm() {
   return assets.pistol;
 }

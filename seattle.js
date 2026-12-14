@@ -1,5 +1,6 @@
 import * as T from "three";
-import source from "./cities/seattle/map.json?raw";
+import { brick, paint, tile } from "./finishes.js";
+
 import { collisions } from "./collision.js";
 import { hash, stream } from "./city-plan.js";
 import { uses } from "./lots.js";
@@ -8,14 +9,15 @@ import { Batch, facadeMaterial, inside, segments, solid } from "./seattle-geomet
 import { streetPlan, seattleTraffic } from "./seattle-streets.js";
 import { interior, local } from "./seattle-interior.js";
 
-function mapPlan(data) {
+function mapPlan(data,moscow) {
+  const extent=moscow?2000:1000,label=moscow?"Moscow":"Seattle";
   const map=new Path2D(),parks=new Path2D(),water=new Path2D();
   const path=(p,line)=>line.forEach(([x,z],i)=>i?p.lineTo(x,z):p.moveTo(x,z));
   for(const [,line] of data.roads)path(map,line);
   for(const [,rings] of data.parks)for(const r of rings)path(parks,r);
   for(const rings of data.water)for(const r of rings)path(water,r);
-  return {extent:1000,tileAt:()=>({label:"Downtown Seattle"}),draw(ctx,scale,large){
-    ctx.fillStyle="#101f2d";ctx.fillRect(-1000,-1000,2000,2000);
+  return {extent,label,tileAt:()=>({label:moscow?"Central Moscow":"Downtown Seattle"}),draw(ctx,scale,large){
+    ctx.fillStyle="#101f2d";ctx.fillRect(-extent,-extent,2*extent,2*extent);
     ctx.fillStyle="#245949";ctx.fill(parks,"evenodd");
     ctx.strokeStyle="#3c5260";ctx.lineWidth=7;ctx.stroke(map);
     ctx.fillStyle="#1b5476";ctx.fill(water,"evenodd");
@@ -32,7 +34,14 @@ function mapPlan(data) {
       }
     }
     ctx.font="bold "+12/scale+"px Arial";ctx.fillStyle="#92f1b6";
-    if(large)ctx.fillText("Westlake Park",0,0);
+    if(large && !moscow)ctx.fillText("Westlake Park",0,0);
+  },drawIndoor(ctx,scale){
+    if(scale>4 && data.indoor){
+      ctx.strokeStyle="#afd3de";ctx.lineWidth=.18;
+      for(const [,level,rings] of data.indoor)if(level.split(";").includes("0")){
+        ctx.beginPath();for(const ring of rings){path(ctx,ring);ctx.closePath()}ctx.stroke();
+      }
+    }
   }};
 }
 
@@ -55,17 +64,53 @@ function prepare(s){
   s.doors.push(door);
   s.walk=[-3,0,3,0].map(a=>[px+nx*2.1+a*nz,pz+nz*2.1-a*nx]);
 }
+// Keep complex roofs triangulated with their courtyards. For rectangular
+// footprints, fit a ridge to the long axis and slope the mapped roof faces.
+function pitchedRoof(s,batch,h,color){
+  const ring=s.rings[0];
+  if(s.tower || s.rings.length!==1 || ring.length!==4 ||
+     !["gabled","hipped","pyramidal"].includes(s.roof))return;
+  let [a,b,c,d]=ring;
+  const length=([x,z],[u,v])=>Math.hypot(x-u,z-v);
+  if(length(a,b)<length(b,c))[a,b,c,d]=[b,c,d,a];
+  const w=length(a,b),depth=length(b,c);
+  if(depth<2 || Math.abs(length(a,c)-length(b,d))>.1*depth ||
+     Math.abs(length(c,d)-w)>.1*w || Math.abs(length(d,a)-depth)>.1*depth)return;
+  const mix=(p,q,t)=>p.map((v,i)=>v+(q[i]-v)*t);
+  const left=mix(a,d,.5),right=mix(b,c,.5);
+  const inset=s.roof==="gabled"?0:s.roof==="pyramidal"?.5:Math.min(.5,depth/(2*w));
+  const rise=Math.min(4,depth*.27),tint=new T.Color(color);
+  const peak=p=>[...p,rise];
+  const l=peak(mix(left,right,inset)),r=peak(mix(right,left,inset));
+  function face(...points){
+    for(const [x,z,y=0] of points)batch.point(x,h+y,z,x/3,z/3,tint);
+  }
+  face(a,b,r);face(c,d,l);face(b,c,r);face(d,a,l);
+  if(inset<.5){face(a,r,l);face(c,l,r)}
+}
 function shell(s,facades,roofs,props){
   const floors=s.tower?.start??s.floors,height=floors*s.pitch;
   const style=/brick/.test(s.material)?3:/glass/.test(s.material)?2:s.height>70?2:s.seed%5;
-  const batch=facades[style];
+  const batch=facades[style], masonry=facades[5+style%3];
   const tint=/^#[0-9a-f]{6}$/i.test(s.color)?s.color:[0xf5f5f5,0xe3d5bc,0xbccdd3,0xe0ded9][s.seed%4];
   const g=s.doors[0];
   s.rings.forEach((ring,n)=>segments(ring,(x,z,u,v,len,a,i)=>{
     const panel=(x,z,u,v,y,h,levels)=>{
       const w=Math.hypot(u-x,v-z);
       if(w<.002)return;
-      batch.wall(x,z,u,v,y,y+h,levels,tint);
+      if(y===0 && g && w>2 && h>=3){
+        const top=Math.min(s.pitch-.32,3.25), sill=[2,5,6,7].includes(s.type)?.32:.72;
+        const span=(lo,hi,mat,color=tint)=>mat.wall(x,z,u,v,lo,hi,1,color);
+        span(0,sill,masonry);
+        span(sill,top,facades[8],0xc2e6ee);
+        span(top,s.pitch,masonry);
+        if(levels>1)batch.wall(x,z,u,v,s.pitch,h,levels-1,tint);
+        const count=Math.ceil(w/2.75);
+        for(let k=0;k<=count;k++){
+          const l=Math.max(0,k/count-.065/w),r=Math.min(1,k/count+.065/w);
+          facades[9].wall(x+(u-x)*l,z+(v-z)*l,x+(u-x)*r,z+(v-z)*r,sill,top,1,0x283a42);
+        }
+      }else batch.wall(x,z,u,v,y,y+h,levels,tint);
       props.push(solid((x+u)/2,y+h/2,(z+v)/2,w+.025,h,.21,a));
     };
     if(!n && g && i===s.door[0]){
@@ -76,7 +121,10 @@ function shell(s,facades,roofs,props){
       props.push(g.hit);
     }else panel(x,z,u,v,0,height,floors);
   },true));
-  roofs.plane(s.rings,height,0x727c81);
+  const roofColor=/^#[0-9a-f]{6}$/i.test(s.roofColor)?s.roofColor:
+    [0x727c81,0x716b64,0x59656a,0x93745f][s.seed%4];
+  roofs.plane(s.rings,height,roofColor);
+  pitchedRoof(s,roofs,height,roofColor);
   if(s.tower){
     for(const r of s.tower.rings)segments(r,(x,z,u,v,length,angle)=>{
       facades[2].wall(x,z,u,v,height,s.height,s.floors-floors,tint);
@@ -114,13 +162,23 @@ function storefront(scene,s){
   },dispose(){group.removeFromParent();sign.geometry.dispose();map.dispose();sign.material.dispose()}};
 }
 
-export function seattleCity(scene){
-  const data=JSON.parse(source),sites=data.sites,plan=mapPlan(data);
+export async function mappedCity(scene,cityId){
+  const moscow=cityId==="moscow";
+  const source=(moscow?await import("./cities/moscow/map.json?raw"):await import("./cities/seattle/map.json?raw")).default;
+  const data=JSON.parse(source),sites=data.sites,plan=mapPlan(data,moscow);
   const download=document.getElementById("mapData");
   download.href=URL.createObjectURL(new Blob([source],{type:"application/json"}));
   download.hidden=false;
-  const props=[],ground=new Batch(),roofs=new Batch();
-  const facades=Array.from({length:5},()=>new Batch());
+  const props=[],pavement=new Map();
+  function cell(x,z){
+    const key=Math.floor(x/180)+","+Math.floor(z/180);
+    if(!pavement.has(key))pavement.set(key,new Batch());
+    return pavement.get(key);
+  }
+  const ground={
+    plane(rings,...args){cell(...rings[0][0]).plane(rings,...args)},
+    ribbon(x,z,...args){cell(x,z).ribbon(x,z,...args)}
+  };
   const lights=streetPlan(data,ground,props,scene);
   const vehicles=seattleTraffic(scene,data,lights);
   const canvas=document.createElement("canvas");canvas.width=canvas.height=256;
@@ -138,11 +196,34 @@ export function seattleCity(scene){
   pen.drawImage(canvas,0,0);pen.fillStyle="#888888";
   for(const i of [0,128]){pen.fillRect(i,0,2,256);pen.fillRect(0,i,256,2)}
   const slabs=map.clone();slabs.source=new T.Source(paving);slabs.repeat.set(550,550);slabs.needsUpdate=true;
-  box(scene,new T.MeshStandardMaterial({map:slabs,color:0xb4b1aa}),0,-.055,0,2050,.1,2050);
-  for(const s of sites){prepare(s);shell(s,facades,roofs,props)}
-  for(const [i,b] of [...facades,ground,roofs].entries()){
-    const mesh=new T.Mesh(b.geometry(),i<5?facadeMaterial(i):flat);
-    mesh.receiveShadow=true;mesh.castShadow=b!==ground;scene.add(mesh);
+  box(scene,new T.MeshStandardMaterial({map:slabs,color:0xb4b1aa}),0,-.055,0,2*plan.extent+50,.1,2*plan.extent+50);
+  const materials=[brick,paint,tile].map(base=>{
+    const mat=base.clone();mat.side=T.DoubleSide;return mat;
+  });
+  materials.push(new T.MeshStandardMaterial({color:0xaed0d9,side:T.DoubleSide,transparent:true,opacity:.19,depthWrite:false,roughness:.13}),
+    new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true}));
+  const surface=[...Array.from({length:5},(_,i)=>facadeMaterial(i)),...materials,flat];
+  for(const batch of pavement.values()){
+    const streets=new T.Mesh(batch.geometry(),flat);
+    streets.receiveShadow=true;scene.add(streets);
+  }
+  pavement.clear();
+  // Convert one neighbourhood at a time to bound temporary memory and allow frustum culling.
+  const blocks=new Map();
+  for(const s of sites){
+    prepare(s);
+    const key=Math.floor(s.x/160)+","+Math.floor(s.z/160);
+    if(!blocks.has(key))blocks.set(key,[]);
+    blocks.get(key).push(s);
+  }
+  for(const block of blocks.values()){
+    const batches=surface.map(()=>new Batch());
+    for(const s of block)shell(s,batches,batches[10],props);
+    batches.forEach((b,i)=>{
+      if(!b.a.length)return;
+      const mesh=new T.Mesh(b.geometry(),surface[i]);
+      mesh.receiveShadow=true;mesh.castShadow=i!==8;scene.add(mesh);
+    });
   }
   const dynamic=[...vehicles.cars];
   const physics=collisions({sites:[]},dynamic,props);
@@ -169,7 +250,8 @@ export function seattleCity(scene){
         g.progress=T.MathUtils.clamp(g.progress+(g.open?1:-1)*dt*3,0,1);
         g.hit.disabled=g.progress>.88;s.front.update();
       }else if(nearby.delete(s)){s.front.dispose();s.front=null}
-      if(s!==current && dist>10){
+      const facadeDistance=Math.max(Math.abs(p.x-s.x)-s.w,Math.abs(p.z-s.z)-s.d);
+      if(s!==current && (facadeDistance>42 || p.y>12)){
         if(active.delete(s)){s.room.dispose();s.room=null}
         continue;
       }
@@ -178,6 +260,7 @@ export function seattleCity(scene){
         s.room?.dispose();s.room=interior(scene,s,level);active.add(s);
       }
       const room=s.room,[x,z]=local(s,p);
+      if(facadeDistance>6)continue;
       if(!room.lift && ride?.site===s){
         room.group.position.y=p.y-.07;
         continue;
@@ -228,7 +311,7 @@ export function seattleCity(scene){
         if(Math.hypot(x-a,z-b)<5)return "LIFT · STEP INSIDE";
       }
       if(current)return current.name+" · "+(levelAt(current,p.y)+1)+" / "+current.floors;
-      return Math.hypot(p.x,p.z)<60?"WESTLAKE PARK":"DOWNTOWN SEATTLE";
+      return moscow?"CENTRAL MOSCOW":Math.hypot(p.x,p.z)<60?"WESTLAKE PARK":"DOWNTOWN SEATTLE";
     }};
   return {plan,sites:manager,vehicles,...physics,update(){},
     radar(ctx,p){

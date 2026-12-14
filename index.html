@@ -233,8 +233,8 @@
         color:white;font:15px monospace;padding:10px;border-radius:3px}
       #seedForm button {width:auto;padding:10px 12px;margin:0;font:bold 14px Arial}
       #seedForm input:focus {outline:2px solid #67dcff}
-      #seattle {display:inline-block;color:#93f8da;text-decoration:none;padding:11px 15px;border:1px solid #559792;background:#082d35;margin:0 0 12px}
-      #seattle:hover,#seattle:focus {background:#174954}
+      #seattle,#moscow {display:inline-block;color:#93f8da;text-decoration:none;padding:11px 15px;border:1px solid #559792;background:#082d35;margin:0 0 12px}
+      #classes a:is(:hover,:focus) {background:#174954}
       #osm {position:fixed;bottom:3px;left:5px;z-index:20;color:#fff;background:#051622bf;font:11px Arial;padding:3px 6px}
       #destinations {max-height:55vh;overflow:auto}
       #seedForm small {font:12px Arial;color:#b5ccdf;letter-spacing:normal}
@@ -254,6 +254,7 @@
       <div id="roster">Loading characters…</div>
       <p>Click or press 1–3　 ·　 D-pad and A</p>
       <a id="seattle" href="?city=seattle">Seattle · Westlake Park　 /　 4 km²</a>
+      <a id="moscow" href="?city=moscow">Moscow　 /　 16 km²</a>
       <a id="mapData" style="color:#c4e8fa;margin-left:12px" hidden download="seattle-map.json">Save map data</a>
       <form id="seedForm">
         <label for="citySeed">CITY SEED</label>

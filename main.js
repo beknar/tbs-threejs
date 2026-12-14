@@ -10,6 +10,7 @@ import { agent, creature } from "./models.js";
 import { effects } from "./effects.js";
 import { opponent } from "./kit.js";
 import { city } from "./art.js";
+import { skybox } from "./sky.js";
 import { normalizeSeed } from "./city-plan.js";
 const $ = (id) => document.getElementById(id);
 const scene = new T.Scene(),
@@ -42,6 +43,7 @@ Object.assign(sun.shadow.camera, {
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.normalBias = 0.025;
 scene.add(sun);
+const moveClouds=skybox(scene,sun);
 let classId = 0;
 const seedField=$("citySeed");
 const seed=normalizeSeed(new URL(location.href).searchParams.get("seed"));
@@ -57,14 +59,16 @@ $("seedForm").onsubmit=e=>{
   generateCity(seedField.value);
 };
 $("shuffle").onclick=()=>generateCity(crypto.getRandomValues(new Uint32Array(1))[0].toString(36));
-const seattle=new URL(location.href).searchParams.get("city")==="seattle";
-const world = seattle ? (await import("./seattle.js")).seattleCity(scene) : city(scene,seed),
+const cityId=new URL(location.href).searchParams.get("city");
+const imported=["seattle","moscow"].includes(cityId);
+const world = imported ? await (await import("./seattle.js")).mappedCity(scene,cityId) : city(scene,seed),
   player = agent(),
   p = player.position;
-if(seattle){
-  $("location").textContent="THE BEAUTIFUL SYNDICATE　 /　 WESTLAKE PARK";
+if(imported){
+  $("location").textContent="THE BEAUTIFUL SYNDICATE　 /　 "+world.plan.label.toUpperCase();
   $("osm").hidden=false;
-  $("seattle").textContent="Seattle · Current city";
+  $(cityId).textContent=world.plan.label+" · Current city";
+  $("mapData").download=cityId+"-map.json";
 }
 world.crowd=citizens(scene,world);
 const cityMap = atlas(world.sites.sites,p,world.plan);
@@ -823,6 +827,7 @@ renderer.setAnimationLoop((now) => {
     fpsSince=now; frames=0;
   }
   fx.update(dt);
+  moveClouds(dt);
   tick(dt);
   last = now;
   if(cityMap.open) return;
