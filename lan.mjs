@@ -24,7 +24,7 @@ http.createServer(async (req,res)=>{
   const url=req.url.split("?")[0];
   try{
     // A rebuild changes Vite's hashed filenames while this server is live.
-    if(url==="/" || url==="/index.html") files=await manifest();
+    if(req.method==="GET" && (url==="/" || url==="/index.html")) files=await manifest();
     const file=files.get(url==="/"?"/index.html":url);
     if(!file){res.writeHead(404).end();return}
     const data=await readFile(file.path);

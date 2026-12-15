@@ -27,7 +27,7 @@
         box-shadow: 0 4px 18px #050c1e35;
       }
       header {
-        top: 4%;
+        top: max(26px, 4%);
         left: 3%;
         width: 175px;
       }
@@ -191,11 +191,34 @@
         color: #ccd7e2;
         margin-bottom: 0;
       }
-      #floors {
+      #telemetry {
+        position:fixed;top:3px;left:8px;z-index:12;display:flex;align-items:center;
+        gap:12px;background:#09111ee8;color:#a1f7d5;padding:3px 8px;font:bold 12px monospace;
+      }
+      #network {display:flex;align-items:center;gap:7px;color:#b2c0ce}
+      #network i {width:43px;height:6px;background:#394857;border-radius:2px;overflow:hidden}
+      #network i::before {content:"";display:block;height:100%;width:var(--signal,0%);background:currentColor}
+      #openOptions, #options button {
+        background:#0b2033ed;color:#c5edff;font:bold 13px Arial;cursor:pointer;
+        border:1px solid #53758a;padding:9px 14px;border-radius:3px;
+      }
+      #openOptions {position:fixed;right:3%;top:calc(4% + min(17vw,164px) + 12px);z-index:9}
+      body:has(#classes:not([hidden])) #openOptions {top:12px;right:12px;z-index:16}
+      #openOptions:is(:focus-visible,:hover), #options button:is(:focus-visible,:hover) {outline:2px solid #80dcff}
+      #options, #floors {
         color: white; background: #101e2df7; border: 1px solid #607d91;
         border-top: 3px solid #83eaff; padding: 22px; width: min(290px,75vw);
         border-radius: 6px; box-shadow: 0 12px 45px #0009;
       }
+      #options {width:min(360px,78vw);padding:24px}
+      #options::backdrop {background:#020b16ba}
+      #options h2 {font-size:25px;margin:0 0 24px}
+      #options label, #options .actions, #options .limits {display:flex;justify-content:space-between;align-items:center}
+      #options .limits {font:12px monospace;color:#acc2d5}
+      #options output {font:bold 18px monospace;color:#81e7ff}
+      #options input {width:100%;margin:15px 0 4px;accent-color:#74dbff;cursor:pointer}
+      #options p {line-height:1.5;margin:16px 0 24px}
+      #options button[value="done"] {background:#80dcff;color:#091628;padding-inline:26px}
       #floors::backdrop { background: #05101b55 }
       #floors button {
         display:flex; align-items:center; gap:20px; width:100%; margin-top:8px;
@@ -266,7 +289,26 @@
     </div>
     <a id="osm" hidden href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors · ODbL · Simulated interiors</a>
     <div id="powers" hidden></div>
-    <output id="fps" style="position:fixed;top:3px;left:8px;z-index:12;color:#a1f7d5;background:#09111edb;padding:3px 7px;font: bold 12px monospace">FPS</output>
+    <div id="telemetry">
+      <output id="fps">FPS</output>
+      <span id="network" title="HTTP round trip to the game server · updated every 5 seconds">
+        NET <i aria-hidden="true"></i><span id="latency">Connecting…</span>
+      </span>
+    </div>
+    <button id="openOptions" type="button" aria-haspopup="dialog" aria-keyshortcuts="O" title="Press O, or X on a controller from the class or pause screen">Options · O</button>
+    <dialog id="options" aria-labelledby="optionsTitle">
+      <form method="dialog">
+        <h2 id="optionsTitle">Options</h2>
+        <label for="mouseSpeed">Mouse sensitivity <output id="mouseValue" for="mouseSpeed">100%</output></label>
+        <input id="mouseSpeed" type="range" min="10" max="300" step="5" value="100" autofocus />
+        <div class="limits"><span>10%</span><span>300%</span></div>
+        <p>Adjusts mouse look, aiming and camera orbit. The default speed is 100%. Controller sensitivity stays the same.</p>
+        <div class="actions">
+          <button type="button" id="resetMouse">Reset to 100%</button>
+          <button value="done">Done</button>
+        </div>
+      </form>
+    </dialog>
     <header>
       ϟ　<span id="hp"></span> / 120<meter max="120" id="life"></meter>
       <div id="energy">STAMINA</div>
