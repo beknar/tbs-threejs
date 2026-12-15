@@ -256,7 +256,11 @@
         color:white;font:15px monospace;padding:10px;border-radius:3px}
       #seedForm button {width:auto;padding:10px 12px;margin:0;font:bold 14px Arial}
       #seedForm input:focus {outline:2px solid #67dcff}
-      #seattle,#moscow {display:inline-block;color:#93f8da;text-decoration:none;padding:11px 15px;border:1px solid #559792;background:#082d35;margin:0 0 12px}
+      #cityList {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;width:min(460px,100%);margin:7px 0 14px}
+      #cityList a {color:#a9efdf;text-decoration:none;padding:9px 12px;border:1px solid #467679;background:#082d35}
+      #cityList a[aria-current] {color:#082334;background:#91eddb;border-color:#91eddb}
+      #cityList a[aria-current]::after {content:"✓";float:right}
+      #mapData {color:#c4e8fa;margin-left:12px;font-size:12px}
       #classes a:is(:hover,:focus) {background:#174954}
       #osm {position:fixed;bottom:3px;left:5px;z-index:20;color:#fff;background:#051622bf;font:11px Arial;padding:3px 6px}
       #destinations {max-height:55vh;overflow:auto}
@@ -276,9 +280,9 @@
       <h1>Choose your class</h1>
       <div id="roster">Loading characters…</div>
       <p>Click or press 1–4　 ·　 D-pad and A</p>
-      <a id="seattle" href="?city=seattle">Seattle · Westlake Park　 /　 4 km²</a>
-      <a id="moscow" href="?city=moscow">Moscow　 /　 16 km²</a>
-      <a id="mapData" style="color:#c4e8fa;margin-left:12px" hidden download="seattle-map.json">Save map data</a>
+      <small>CITY</small>
+      <a id="mapData" hidden download>Save map data</a>
+      <nav id="cityList" aria-label="Choose a city"></nav>
       <form id="seedForm">
         <label for="citySeed">CITY SEED</label>
         <input id="citySeed" name="seed" value="classic" maxlength="48" autocomplete="off" spellcheck="false">

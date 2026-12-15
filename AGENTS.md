@@ -26,6 +26,13 @@ city directory. Run `node --test lots.test.js seattle.test.js` after changes.
 
 O opens Options and pauses active gameplay. From class selection or pause, controller X opens Options, D-pad left/right adjusts mouse speed and A/B closes. The NET indicator samples a same-origin HTTP HEAD request every five seconds.
 
+The city picker uses cities.js. Berlin, Midtown Manhattan, Warsaw and Paris
+use 4 km by 4 km OpenStreetMap extracts. With osmium 4, shapely 2.1+ and
+pyproj installed, run python import_seattle.py --city ID with berlin,
+midtown, warsaw or paris. Regional PBFs and clipped extracts are cached in
+.export. Ship only the derived map.json and its attribution. The original
+Seattle and Moscow import commands are still supported.
+
 Tab or controller Back opens the district map during play. Pan with WASD or the D-pad and zoom with the wheel or right stick. Each site supplies its own footprint, entrances and floor list. Keep the map, lift panel and collision checks tied to that data.
 
 Run Blender 5.1 with `--background --factory-startup --disable-autoexec --python export_citizens.py` to regenerate the four civilian rigs from the Customisable Basemesh archives on I:. Rebuild after export. The generated GLBs belong in ignored `public/local/`.
