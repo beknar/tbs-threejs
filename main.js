@@ -1,3 +1,4 @@
+import { options, optionsButton, mouseScale, adjustMouse } from "./options.js";
 import { powers } from "./powers.js";
 import { citizens } from "./citizens.js";
 import { atlas } from "./atlas.js";
@@ -404,7 +405,17 @@ function start(mouse) {
   show("playing");
   if (mouse) document.body.requestPointerLock();
 }
+function openOptions() {
+  if (cityMap.open || panel.open || options.open) return;
+  if (state === "playing") show("paused");
+  keys.clear();
+  jump = false;
+  options.showModal();
+}
+optionsButton.onclick = openOptions;
+options.onclose = () => optionsButton.blur();
 window.onmousedown = (e) => {
+  if (options.open || optionsButton.contains(e.target)) return;
   if (state==="select" || cityMap.open || panel.open) return;
   if (e.button === 2 && state === "playing") {
     rightHeld = true;
@@ -436,6 +447,14 @@ window.onblur = () => {
   if (state === "playing") show("paused");
 };
 window.onkeydown = (e) => {
+  if (options.open) {
+    if (e.code === "KeyO" && !e.repeat) options.close();
+    return;
+  }
+  if (e.code === "KeyO" && !e.repeat && !e.ctrlKey && !e.metaKey && !$("seedForm").contains(e.target)) {
+    openOptions();
+    return;
+  }
   if(state==="select"){
     if($("seedForm").contains(e.target))return;
     if(e.repeat)return;
@@ -475,11 +494,11 @@ window.onmousemove = (e) => {
   if(cityMap.open) return;
   if (document.pointerLockElement && state === "playing") {
     if (orbit || keys.has("KeyC")) {
-      spin -= e.movementX * 0.004;
-      tilt = T.MathUtils.clamp(tilt - e.movementY * 0.004, -1.3, 0.24);
+      spin -= e.movementX * 0.004 * mouseScale;
+      tilt = T.MathUtils.clamp(tilt - e.movementY * 0.004 * mouseScale, -1.3, 0.24);
       return;
     }
-    const sensitivity = aiming ? 0.001 : 0.002;
+    const sensitivity = (aiming ? 0.001 : 0.002) * mouseScale;
     yaw -= e.movementX * sensitivity;
     pitch = T.MathUtils.clamp(pitch - e.movementY * sensitivity, -0.7, 0.65);
   }
@@ -578,6 +597,16 @@ function tick(dt) {
   const button = (i) => pad?.buttons[i]?.pressed,
     axis = (i) => (Math.abs(pad?.axes[i]) > 0.16 ? pad.axes[i] : 0);
   const a = button(0);
+  if (options.open || (state !== "playing" && button(2) && !buttons[2])) {
+    if (!options.open) openOptions();
+    else if ((a && !previous) || (button(1) && !buttons[1])) options.close();
+    else if (button(14) && !buttons[14]) adjustMouse(-1);
+    else if (button(15) && !buttons[15]) adjustMouse(1);
+    previous = a;
+    for (const i of [1,2,14,15]) buttons[i] = button(i);
+    return;
+  }
+  buttons[2] = button(2);
   const switchClass = button(11) && !buttons[11];
   buttons[11] = button(11);
   if(state==="playing" && switchClass) {
