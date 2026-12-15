@@ -30,6 +30,46 @@ export function segments(path,fn,closed=false){
   }
 }
 
+// Adjacent OSM footprints can describe the same wall in opposite directions.
+// Resolve ownership across the entire map before splitting it into draw batches.
+// Key the result by each ring's starting vertex, so an empty list suppresses
+// only that edge's triangles, never the site's collisions or floor plan.
+export function sharedWallSpans(sites) {
+  const edges = new Map(), spans = new Map();
+  function collect(shape, bottom, top) {
+    for (const ring of shape.rings) {
+      ring.forEach((a, i) => {
+        const b = ring[(i+1)%ring.length];
+        const key = a[0]<b[0] || (a[0]===b[0] && a[1]<b[1]) ? a+";"+b : b+";"+a;
+        const edge = {a, bottom, top, door:ring===shape.rings[0] && shape.door?.[0]===i};
+        const previous = edges.get(key);
+        if (!previous) edges.set(key, edge);
+        else if (Array.isArray(previous)) previous.push(edge);
+        else edges.set(key, [previous, edge]);
+      });
+    }
+  }
+  for (const s of sites) {
+    const split = s.tower ? s.tower.start*s.pitch : s.height;
+    collect(s, 0, split);
+    if (s.tower) collect(s.tower, split, s.height);
+  }
+  for (const group of edges.values()) {
+    if (!Array.isArray(group)) continue;
+    // Never close an entrance. The current maps have no shared door edges.
+    if (group.some(e => e.door) || !group.some((e,i) =>
+      group.some((f,j) => j<i && f.bottom<e.top && e.bottom<f.top))) continue;
+    const cuts = [...new Set(group.flatMap(e => [e.bottom,e.top]))].sort((a,b)=>a-b);
+    for (const e of group) spans.set(e.a, []);
+    for (let i=1; i<cuts.length; i++) {
+      const lo=cuts[i-1], hi=cuts[i];
+      const covering=group.filter(e=>e.bottom<=lo && e.top>=hi);
+      if (covering.length) spans.get(covering[0].a).push({lo,hi,shared:covering.length>1});
+    }
+  }
+  return spans;
+}
+
 // Batch textured triangles per neighbourhood and material. World coordinates
 // stay in metres, including courtyard holes and concave footprint edges.
 export class Batch {
@@ -57,10 +97,10 @@ export class Batch {
     for(const [a,b,c] of [[x,z,1],[x,z,-1],[u,v,1],[u,v,1],[x,z,-1],[u,v,-1]])
       this.point(a+c*dx,y,b+c*dz,(a+c*dx)/5,(b+c*dz)/5,color);
   }
-  wall(x,z,u,v,base,top,levels,hex){
+  wall(x,z,u,v,base,top,levels,hex,firstLevel=0){
     const color=new T.Color(hex), bays=Math.max(1,Math.round(Math.hypot(x-u,z-v)/3.3));
     for(const [a,b] of [[0,0],[0,1],[1,0],[1,0],[0,1],[1,1]])
-      this.point(a?u:x,b?top:base,a?v:z,a*bays,b*levels,color);
+      this.point(a?u:x,b?top:base,a?v:z,a*bays,firstLevel+b*levels,color);
   }
   geometry(){
     const geo=new T.BufferGeometry();

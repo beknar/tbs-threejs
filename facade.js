@@ -46,6 +46,11 @@ export function frontage(group,box,site,a,b) {
   function panel(dx,y,dz,w,h,d,material) {
     const mesh = box(group,material,x+dx,y,z+dz,w,h,d);
     site.walls.push({layer:"shell",box:new T.Box3().setFromObject(mesh).translate(offset)});
+    // Slab ends and perpendicular wall caps reach the structural boundary.
+    // Extend the finish 3 cm past it, still behind the 51 cm window piers.
+    // Keep the structural collision box and entrance width unchanged.
+    if (w<1) mesh.scale.x += .06;
+    else mesh.scale.z += .06;
   }
   for (const [dx,y,dz,w,h,d] of shell(site)) {
     const side = w<1;
