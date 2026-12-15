@@ -4,6 +4,19 @@ const storageKey = "mouseSensitivityPercent";
 export const options = document.getElementById("options");
 export const optionsButton = document.getElementById("openOptions");
 export let mouseScale = 1;
+export const vsync = document.getElementById("vsync");
+const syncValue = document.getElementById("syncValue");
+try { vsync.checked = localStorage.getItem("vsync") !== "off"; }
+catch { /* Use the checked default. */ }
+function showSync() {
+  syncValue.textContent = vsync.checked ? "On" : "Off";
+}
+showSync();
+vsync.onchange = () => {
+  showSync();
+  try { localStorage.setItem("vsync", vsync.checked ? "on" : "off"); }
+  catch { /* Keep the choice for this session. */ }
+};
 
 function update(save) {
   mouseScale = slider.valueAsNumber / 100;
