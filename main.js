@@ -1,5 +1,5 @@
 import { cities } from "./cities.js";
-import { options, optionsButton, mouseScale, adjustMouse } from "./options.js";
+import { options, optionsButton, mouseScale, adjustMouse, vsync } from "./options.js";
 import { powers } from "./powers.js";
 import { citizens } from "./citizens.js";
 import { atlas } from "./atlas.js";
@@ -501,7 +501,8 @@ window.onkeydown = (e) => {
   if (e.code === "Space" && !e.repeat && state === "playing") jump = true;
   if (e.code === "Escape" && state === "playing") show("paused");
 };
-window.onkeyup = (e) => keys.delete(e.code);
+// Returning false here would cancel native Space activation in dialogs.
+window.onkeyup = (e) => { keys.delete(e.code); };
 window.onmousemove = (e) => {
   if(cityMap.open) return;
   if (document.pointerLockElement && state === "playing") {
@@ -612,10 +613,11 @@ function tick(dt) {
   if (options.open || (state !== "playing" && button(2) && !buttons[2])) {
     if (!options.open) openOptions();
     else if ((a && !previous) || (button(1) && !buttons[1])) options.close();
+    else if (button(3) && !buttons[3]) vsync.click();
     else if (button(14) && !buttons[14]) adjustMouse(-1);
     else if (button(15) && !buttons[15]) adjustMouse(1);
     previous = a;
-    for (const i of [1,2,14,15]) buttons[i] = button(i);
+    for (const i of [1,2,3,14,15]) buttons[i] = button(i);
     return;
   }
   buttons[2] = button(2);
@@ -880,7 +882,7 @@ function hud() {
 world.vehicles.update(0, 0, p, enemies);
 world.sites.update(p, 0, false);
 let last = performance.now(), fpsSince=last, frames=0;
-renderer.setAnimationLoop((now) => {
+function renderFrame(now) {
   const dt = T.MathUtils.clamp((now - last) / 1000, 0, 0.05);
   frames++;
   if(now-fpsSince>=500){
@@ -899,4 +901,15 @@ renderer.setAnimationLoop((now) => {
   const sightAlpha = T.MathUtils.smoothstep(focus, 0.55, 0.95);
   sights.render(renderer, camera, state!=="select" && sightAlpha ? weapon : null, dt, walking, sightAlpha);
   recordFrame(now);
-});
+}
+
+// Keep one frame in flight across mode changes. A posted task yields to
+// input without waiting for a repaint or incurring nested timer clamping.
+const frameTasks = new MessageChannel();
+function nextFrame() {
+  if (!document.hidden) renderFrame(performance.now());
+  if (vsync.checked || document.hidden || cityMap.open) requestAnimationFrame(nextFrame);
+  else frameTasks.port2.postMessage(null);
+}
+frameTasks.port1.onmessage = nextFrame;
+requestAnimationFrame(nextFrame);
