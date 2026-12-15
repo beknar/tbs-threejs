@@ -24,6 +24,9 @@ let capture,
   foot = 0,
   distance = 0;
 const buffers = new Map();
+const voices = ["soldier", "mage", "martial", "medic"];
+const lastTake = new Map();
+let reaction;
 let muted = localStorage.getItem("muted") === "true";
 
 export function unlock() {
@@ -40,14 +43,22 @@ export function unlock() {
     const data = noise.getChannelData(0);
     for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
     buffers.set("noise", noise);
-    for (const [name, file] of Object.entries(samples)) {
-      const url = name==="cast" ? localMedia(file+".wav") : "/audio/" + file + ".wav";
-      if (!url) continue;
+    function load(name, url) {
+      if (!url) return;
       fetch(url)
         .then((r) => r.arrayBuffer())
         .then((b) => ctx.decodeAudioData(b))
         .then((b) => buffers.set(name, b))
         .catch(console.warn);
+    }
+    for (const [name, file] of Object.entries(samples)) {
+      load(name, name==="cast" ? localMedia(file+".wav") : "/audio/" + file + ".wav");
+    }
+    for (const voice of voices) {
+      for (const event of ["hurt0", "hurt1", "hurt2", "death"]) {
+        const key = voice + "-" + event;
+        load(key, localMedia(key + ".wav"));
+      }
     }
     const track = new Audio();
     track.loop = true;
@@ -94,6 +105,7 @@ function sample(name, volume = 1, pan = 0, rate = 1) {
   s.playbackRate.value = rate;
   output(s, volume, pan);
   s.start();
+  return s;
 }
 // Short pitch sweeps and filtered noise provide transient effects.
 function pulse(type, hz, end, length, volume, delay = 0, pan = 0) {
@@ -127,7 +139,7 @@ export function mission(status, track) {
     if (music.getAttribute("src") !== path) music.src = path;
     music.play().catch(() => {});
   } else music.pause();
-  if (status === "lost") sample("death", 0.75);
+  if (status === "ready" || status === "next") reaction?.stop();
   if (["playing", "next", "won", "empty"].includes(status)) {
     const notes =
       status === "empty"
@@ -212,6 +224,25 @@ export function ranged(kind, source, player, yaw) {
   if (kind === "blade") sample("jump", 0.7 * level, pan, 1.35);
   if (kind === "round") pulse("noise", 6500, 450, 0.24, 0.45 * level, 0, pan);
 }
-export function injured() {
-  sample("hurt", 0.6);
+export function injured(classId, lethal) {
+  if (!ctx) return;
+  // Avoid layering cries from simultaneous hits. Defeat always takes priority.
+  if (reaction && !lethal) return;
+  reaction?.stop();
+  const voice = voices[classId];
+  let key = voice + "-death";
+  if (!lethal) {
+    const takes = [0, 1, 2].map(i => voice + "-hurt" + i).filter(k => buffers.has(k));
+    const choices = takes.length > 1 ? takes.filter(k => k !== lastTake.get(voice)) : takes;
+    key = choices[Math.floor(Math.random() * choices.length)];
+    if (key) lastTake.set(voice, key);
+  }
+  const volume = lethal ? 0.75 : 0.6;
+  // Checkouts without the voice library still have distinct fallback pitches.
+  const source = sample(key, volume) ??
+    sample(lethal ? "death" : "hurt", volume, 0, [0.91, 1.12, 1, 1.05][classId]);
+  reaction = source;
+  if (source) source.onended = () => {
+    if (reaction === source) reaction = undefined;
+  };
 }

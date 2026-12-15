@@ -120,7 +120,7 @@ const battle = combat(scene, world, fx, p, camera, (amount,attacker) => {
   if(amount===0)return;
   hp = Math.max(0, hp - amount);
   damage = 0.4;
-  audio.injured();
+  audio.injured(classId, hp === 0);
   if (!hp) show("lost");
 });
 const sights = createSights(player.sights);

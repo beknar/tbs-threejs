@@ -8,6 +8,8 @@ Review the JPG and MP4 in examples/ before changing the look. Preserve those fil
 
 ## Gameplay
 
+Run `python export_voices.py` with FFmpeg installed before starting Vite or building to install the class reactions from Human Vocals Vol1 by Liron Peer, Mashmashu Studio. The optional argument is the path to the library's Women folder. Keep the processed WAVs in ignored `public/local/`. Without them the game uses pitch variations of the bundled recordings.
+
 Start with Soldier, Mage, Martial Artist or Medic. Mage and Martial Artist use pistols. Medic uses an SMG and pistol with First Aid, Regeneration and Sedative. Rebuild the animated Medic with node retarget-medic.mjs and the original Medic.glb from the-hollow-city/examples. Use K or Y at the briefing to reselect. During play, K or right stick click opens class selection and choosing a class restarts the first contract. Free roam has infinite stamina. Cycle powers with Z/X, the wheel or D-pad left/right. G or D-pad down activates a power. V dashes and B rolls for the Martial Artist. Copy mage.glb, martialartist3.glb and audio/Player_Cast_Fire_01.wav from the local tbc-rust assets/tbc directory into public/local before building. Preserve public/class-credits.txt.
 
 - Mr Johnson gives missions. Make objectives, progress, success and retries clear.
