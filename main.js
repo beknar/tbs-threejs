@@ -1,3 +1,4 @@
+import { cities } from "./cities.js";
 import { options, optionsButton, mouseScale, adjustMouse } from "./options.js";
 import { powers } from "./powers.js";
 import { citizens } from "./citizens.js";
@@ -79,14 +80,25 @@ $("seedForm").onsubmit=e=>{
 };
 $("shuffle").onclick=()=>generateCity(crypto.getRandomValues(new Uint32Array(1))[0].toString(36));
 const cityId=new URL(location.href).searchParams.get("city");
-const imported=["seattle","moscow"].includes(cityId);
+const imported=Object.hasOwn(cities,cityId);
+const [spawnX,spawnZ]=imported && cities[cityId].spawn || [0,0];
+for(const [id,{label,landmark,district,extent}] of Object.entries(cities)){
+  const link=document.createElement("a");
+  link.id=id;
+  link.href="?city="+id;
+  link.textContent=label;
+  link.title=(landmark??district)+" · "+(extent/500)**2+" km²";
+  if(id===cityId)link.setAttribute("aria-current","page");
+  $("cityList").append(link);
+}
+if(imported)$("roster").textContent="Loading "+cities[cityId].label+"…";
 const world = imported ? await (await import("./seattle.js")).mappedCity(scene,cityId) : city(scene,seed),
   player = agent(),
   p = player.position;
 if(imported){
   $("location").textContent="THE BEAUTIFUL SYNDICATE　 /　 "+world.plan.label.toUpperCase();
   $("osm").hidden=false;
-  $(cityId).textContent=world.plan.label+" · Current city";
+  $("mapData").textContent="Save "+world.plan.label+" map";
   $("mapData").download=cityId+"-map.json";
 }
 world.crowd=citizens(scene,world);
@@ -283,7 +295,7 @@ function reset(n, keepBodies = false) {
     scene.remove(e);
   }
   enemies.length = 0;
-  p.set(0, 0, 11);
+  p.set(spawnX, 0, spawnZ+11);
   yaw = pitch = cool = reload = damage = hit = 0;
   hp = 120;
   skills.reset(classId);
@@ -314,7 +326,7 @@ function reset(n, keepBodies = false) {
     const e = type === "monster" ? creature() : opponent(type);
     e.stun = 0;
     e.type = type;
-    e.position.set(x, type === "drone" ? 2 : 0, z);
+    e.position.set(spawnX+x, type === "drone" ? 2 : 0, spawnZ+z);
     e.health = { thug: 3, alien: 4, monster: 8, construct: 6, drone: 2 }[type];
     e.speed = { thug: 1.55, alien: 2.5, monster: 1.25, construct: 1, drone: 2 }[
       type
@@ -353,7 +365,7 @@ function pickClass(){
   down = pressed = rightHeld = jump = action = false;
   $("classes").querySelector("h1").textContent = state==="playing" || state==="paused"
     ? "Choose to restart" : "Choose your class";
-  p.set(0,0,11);
+  p.set(spawnX, 0, spawnZ+11);
   if(document.pointerLockElement) document.exitPointerLock();
   state="select";
   $("classes").hidden=false;

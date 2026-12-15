@@ -1,3 +1,4 @@
+import { cities } from "./cities.js";
 import * as T from "three";
 import { brick, paint, tile } from "./finishes.js";
 
@@ -9,14 +10,13 @@ import { Batch, facadeMaterial, inside, segments, solid } from "./seattle-geomet
 import { streetPlan, seattleTraffic } from "./seattle-streets.js";
 import { interior, local } from "./seattle-interior.js";
 
-function mapPlan(data,moscow) {
-  const extent=moscow?2000:1000,label=moscow?"Moscow":"Seattle";
+function mapPlan(data,{extent,label,district,landmark}) {
   const map=new Path2D(),parks=new Path2D(),water=new Path2D();
   const path=(p,line)=>line.forEach(([x,z],i)=>i?p.lineTo(x,z):p.moveTo(x,z));
   for(const [,line] of data.roads)path(map,line);
   for(const [,rings] of data.parks)for(const r of rings)path(parks,r);
   for(const rings of data.water)for(const r of rings)path(water,r);
-  return {extent,label,tileAt:()=>({label:moscow?"Central Moscow":"Downtown Seattle"}),draw(ctx,scale,large){
+  return {extent,label,tileAt:()=>({label:district}),draw(ctx,scale,large){
     ctx.fillStyle="#101f2d";ctx.fillRect(-extent,-extent,2*extent,2*extent);
     ctx.fillStyle="#245949";ctx.fill(parks,"evenodd");
     ctx.strokeStyle="#3c5260";ctx.lineWidth=7;ctx.stroke(map);
@@ -34,7 +34,7 @@ function mapPlan(data,moscow) {
       }
     }
     ctx.font="bold "+12/scale+"px Arial";ctx.fillStyle="#92f1b6";
-    if(large && !moscow)ctx.fillText("Westlake Park",0,0);
+    if(large && landmark)ctx.fillText(landmark,0,0);
   },drawIndoor(ctx,scale){
     if(scale>4 && data.indoor){
       ctx.strokeStyle="#afd3de";ctx.lineWidth=.18;
@@ -168,9 +168,10 @@ function storefront(scene,s){
 }
 
 export async function mappedCity(scene,cityId){
-  const moscow=cityId==="moscow";
-  const source=(moscow?await import("./cities/moscow/map.json?raw"):await import("./cities/seattle/map.json?raw")).default;
-  const data=JSON.parse(source),sites=data.sites,plan=mapPlan(data,moscow);
+  const maps=import.meta.glob("./cities/*/map.json",{query:"?raw",import:"default"});
+  const source=await maps["./cities/"+cityId+"/map.json"]();
+  const {district,landmark}=cities[cityId];
+  const data=JSON.parse(source),sites=data.sites,plan=mapPlan(data,cities[cityId]);
   const download=document.getElementById("mapData");
   download.href=URL.createObjectURL(new Blob([source],{type:"application/json"}));
   download.hidden=false;
@@ -316,7 +317,7 @@ export async function mappedCity(scene,cityId){
         if(Math.hypot(x-a,z-b)<5)return "LIFT · STEP INSIDE";
       }
       if(current)return current.name+" · "+(levelAt(current,p.y)+1)+" / "+current.floors;
-      return moscow?"CENTRAL MOSCOW":Math.hypot(p.x,p.z)<60?"WESTLAKE PARK":"DOWNTOWN SEATTLE";
+      return (landmark && Math.hypot(p.x,p.z)<60 ? landmark : district).toUpperCase();
     }};
   return {plan,sites:manager,vehicles,...physics,update(){},
     radar(ctx,p){

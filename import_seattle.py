@@ -1,5 +1,5 @@
-"""Build the offline Seattle or Moscow (--moscow) map. Requires shapely>=2.1 and pyproj."""
-import json, math, re, time, urllib.request
+"""Build an offline game map. Requires shapely>=2.1, pyproj and osmium for PBF imports."""
+import argparse, json, math, re, time, urllib.request
 from collections import defaultdict, Counter
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -11,19 +11,30 @@ from pyproj import Transformer
 
 ROOT = Path(__file__).resolve().parent
 CACHE = ROOT / ".export"
-import sys
-moscow = "--moscow" in sys.argv
-extent = 2000 if moscow else 1000
-OUT = ROOT / "cities" / ("moscow" if moscow else "seattle")
+parser = argparse.ArgumentParser()
+choice = parser.add_mutually_exclusive_group()
+choice.add_argument("--moscow", action="store_true", help="Alias for --city moscow")
+choice.add_argument("--city", default="seattle",
+                    choices=["seattle", "moscow", "berlin", "midtown", "warsaw", "paris"])
+args = parser.parse_args()
+city = "moscow" if args.moscow else args.city
+extent = 1000 if city == "seattle" else 2000
+OUT = ROOT / "cities" / city
 OUT.mkdir(parents=True, exist_ok=True)
 CACHE.mkdir(exist_ok=True)
 nodes, ways, rels = {}, {}, {}
-if moscow:
+files=[]
+if city == "moscow":
+    lon,lat=37.62,55.757
     import download_moscow
     files=download_moscow.extracts()
-else:
-    files=[]
-for i in range(0 if moscow else 2):
+elif city != "seattle":
+    from city_extract import load, REGIONS
+    _,lon,lat=REGIONS[city]
+    load(city,nodes,ways,rels)
+    print(city, "loaded",len(nodes),len(ways),len(rels),flush=True)
+    assert nodes and ways, "Empty OSM extract"
+for i in range(2 if city=="seattle" else 0):
     for j in range(2):
         x, y = -122.3511+i*.01415, 47.6016+j*.0095
         bbox = ",".join("%.6f"%k for k in (x,y,x+.01415,y+.0095))
@@ -48,7 +59,8 @@ for path in files:
                 rels[key]=([(int(p.get("ref")),p.get("role")) for p in el.findall("member")
                             if p.get("type")=="way"],tags)
 
-lon,lat = (37.62,55.757) if moscow else Polygon([nodes[k][0] for k in ways[8097291][0]]).centroid.coords[0]
+if city == "seattle":
+    lon,lat = Polygon([nodes[k][0] for k in ways[8097291][0]]).centroid.coords[0]
 proj = Transformer.from_crs("EPSG:4326",f"+proj=aeqd +lat_0={lat} +lon_0={lon} +datum=WGS84 +units=m",always_xy=True)
 def project(p):
     x,y=proj.transform(*p)
@@ -88,6 +100,7 @@ pois,entrances=[],[]
 widths={"motorway":12,"trunk":11,"primary":12,"secondary":11,"tertiary":10,
         "residential":7,"unclassified":7,"service":4,"living_street":5}
 for i,(p,t) in nodes.items():
+    if not t: continue
     q=Point(xy[i])
     if not area.covers(q): continue
     if t.get("natural")=="tree": trees.append(xy[i])
@@ -97,7 +110,8 @@ for i,(p,t) in nodes.items():
 
 def polygon(key,p,t):
     if not p.intersects(area): return
-    if moscow and (t.get("natural")=="water" or t.get("waterway")=="riverbank"):
+    if not p.is_valid: p=make_valid(p)
+    if city != "seattle" and (t.get("natural")=="water" or t.get("waterway")=="riverbank"):
         bay.append(p.intersection(area))
     if t.get("indoor") in ("room","corridor","area"):
         for r in parts(p.intersection(area)):
@@ -118,8 +132,11 @@ members=set()
 for i,(refs,t) in rels.items():
     if t.get("type")!="multipolygon" or not {"building","leisure","landuse","building:part","natural","water","indoor"}.intersection(t): continue
     def outlines(inner):
-        return union_all(list(polygonize([LineString([xy[j] for j in ways[k][0]])
-            for k,r in refs if k in ways and (r=="inner")==inner])))
+        lines=[LineString([xy[j] for j in ways[k][0]])
+               for k,r in refs if k in ways and (r=="inner")==inner and len(ways[k][0])>1]
+        # Rounding to centimetres can collapse small rings or introduce self-intersections.
+        return union_all([part for ring in polygonize(lines)
+                          for part in parts(ring if ring.is_valid else make_valid(ring))])
     g=outlines(False).difference(outlines(True))
     if g.is_empty: continue
     polygon("r"+str(i),g,t)
@@ -127,7 +144,7 @@ for i,(refs,t) in rels.items():
 for i,(ids,t) in ways.items():
     if len(ids)<2: continue
     coords=[xy[j] for j in ids]
-    if ids[0]==ids[-1] and len(ids)>3 and i not in members:
+    if ids[0]==ids[-1] and len(ids)>3 and i not in members and t:
         polygon("w"+str(i),make_valid(Polygon(coords)),t)
     if t.get("natural")=="coastline": coast.append(LineString(coords))
     h=t.get("highway","")
@@ -144,9 +161,13 @@ for i,(ids,t) in ways.items():
                           t.get("oneway") in ("yes","1","-1"),h])
 
 for region in polygonize(union_all([area.boundary,*coast])):
-    if region.covers(Point(-999,999)) and region.area<area.area*.5:
+    if city=="seattle" and region.covers(Point(-999,999)) and region.area<area.area*.5:
         bay.append(region.intersection(area))
-assert bay, "Missing water"
+    elif city=="midtown" and region.area<area.area*.5:
+        # A coastline encloses Manhattan between the Hudson and East River.
+        if not region.covers(Point(0,0)):
+            bay.append(region.intersection(area))
+if city=="seattle": assert bay, "Missing water"
 foot=STRtree([g for _,g,_ in buildings])
 extra=defaultdict(list)
 towers=defaultdict(list)
@@ -243,7 +264,9 @@ def layout(p,outline,cx,cz,angle,door,floors):
     return dict(core=core,rooms=rooms,fixtures=fixtures)
 
 sites=[]
+print(city, "building",len(buildings),"footprints",flush=True)
 for i,(key,raw,t) in enumerate(buildings):
+    if i and i%2000==0: print(city, i,"processed",flush=True)
     g=raw.simplify(.22)
     if not g.is_valid: g=raw
     p=max(parts(set_precision(g,.01)),key=lambda a:a.area,default=None)
