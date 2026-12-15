@@ -6,7 +6,7 @@ import { collisions } from "./collision.js";
 import { hash, stream } from "./city-plan.js";
 import { uses } from "./lots.js";
 import { box } from "./art.js";
-import { Batch, facadeMaterial, inside, segments, solid } from "./seattle-geometry.js";
+import { Batch, facadeMaterial, inside, segments, sharedWallSpans, solid } from "./seattle-geometry.js";
 import { streetPlan, seattleTraffic } from "./seattle-streets.js";
 import { interior, local } from "./seattle-interior.js";
 
@@ -88,13 +88,26 @@ function pitchedRoof(s,batch,h,color){
   face(a,b,r);face(c,d,l);face(b,c,r);face(d,a,l);
   if(inset<.5){face(a,r,l);face(c,l,r)}
 }
-function shell(s,facades,roofs,props){
+function shell(s,facades,roofs,props,sharedWalls){
   const floors=s.tower?.start??s.floors,height=floors*s.pitch;
   const style=/brick/.test(s.material)?3:/glass/.test(s.material)?2:s.height>70?2:s.seed%5;
   const batch=facades[style], masonry=facades[5+style%3];
   const tint=/^#[0-9a-f]{6}$/i.test(s.color)?s.color:[0xf5f5f5,0xe3d5bc,0xbccdd3,0xe0ded9][s.seed%4];
   const g=s.doors[0];
+  function sharedEdge(ring,i,x,z,u,v,len,a,base,top,finish){
+    const spans=sharedWalls.get(ring[i]);
+    if(!spans)return false;
+    // One opaque partition between buildings. Above the shorter roof keep
+    // the original window scale and floor alignment of the exposed facade.
+    for(const {lo,hi,shared} of spans){
+      const mat=shared?masonry:finish;
+      mat.wall(x,z,u,v,lo,hi,(hi-lo)/s.pitch,tint,(lo-base)/s.pitch);
+    }
+    props.push(solid((x+u)/2,(base+top)/2,(z+v)/2,len+.025,top-base,.21,a));
+    return true;
+  }
   s.rings.forEach((ring,n)=>segments(ring,(x,z,u,v,len,a,i)=>{
+    if(sharedEdge(ring,i,x,z,u,v,len,a,0,height,batch))return;
     const panel=(x,z,u,v,y,h,levels)=>{
       const w=Math.hypot(u-x,v-z);
       if(w<.002)return;
@@ -131,7 +144,8 @@ function shell(s,facades,roofs,props){
   roofs.plane(s.rings,height,roofColor);
   pitchedRoof(s,roofs,height,roofColor);
   if(s.tower){
-    for(const r of s.tower.rings)segments(r,(x,z,u,v,length,angle)=>{
+    for(const r of s.tower.rings)segments(r,(x,z,u,v,length,angle,i)=>{
+      if(sharedEdge(r,i,x,z,u,v,length,angle,height,s.height,facades[2]))return;
       facades[2].wall(x,z,u,v,height,s.height,s.floors-floors,tint);
       props.push(solid((x+u)/2,(height+s.height)/2,(z+v)/2,length+.025,s.height-height,.21,angle));
     },true);
@@ -222,9 +236,10 @@ export async function mappedCity(scene,cityId){
     if(!blocks.has(key))blocks.set(key,[]);
     blocks.get(key).push(s);
   }
+  const sharedWalls=sharedWallSpans(sites);
   for(const block of blocks.values()){
     const batches=surface.map(()=>new Batch());
-    for(const s of block)shell(s,batches,batches[10],props);
+    for(const s of block)shell(s,batches,batches[10],props,sharedWalls);
     batches.forEach((b,i)=>{
       if(!b.a.length)return;
       const mesh=new T.Mesh(b.geometry(),surface[i]);

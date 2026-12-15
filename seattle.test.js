@@ -3,10 +3,32 @@ import { cities } from "./cities.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import * as T from "three";
-import { Batch, inside, solid } from "./seattle-geometry.js";
+import { Batch, inside, sharedWallSpans, solid } from "./seattle-geometry.js";
 import { collisions } from "./collision.js";
 
 const mapData=JSON.parse(readFileSync(new URL("./cities/seattle/map.json",import.meta.url)));
+test("Seattle neighbours render one partition and preserve the exposed upper wall",()=>{
+  const buildings=mapData.sites.filter(s=>["w363046825","w363046826"].includes(s.id));
+  const spans=sharedWallSpans(buildings);
+  const [a,b]=buildings.map(s=>s.rings[0].find(([x])=>x===55.24 || x===24.37));
+  assert.deepEqual([...spans.get(a),...spans.get(b)],[
+    {lo:0,hi:18.5,shared:true},{lo:18.5,hi:18.75,shared:false}
+  ]);
+  assert.equal(spans.size,2);
+});
+test("shared walls split at tower transitions without covering doorways",()=>{
+  const left={rings:[[[0,0],[0,8],[-8,0]]],height:15,pitch:3,
+    tower:{rings:[[[0,0],[0,8],[-5,0]]],start:2}};
+  const right={rings:[[[0,8],[0,0],[8,0]]],height:10};
+  const spans=sharedWallSpans([left,right]);
+  assert.deepEqual(spans.get(left.rings[0][0]),[{lo:0,hi:6,shared:true}]);
+  assert.deepEqual(spans.get(right.rings[0][0]),[]);
+  assert.deepEqual(spans.get(left.tower.rings[0][0]),[
+    {lo:6,hi:10,shared:true},{lo:10,hi:15,shared:false}
+  ]);
+  right.door=[0,.5,1,0];
+  assert.equal(sharedWallSpans([left,right]).size,0);
+});
 test("Westlake Park is at the origin and roads stay within the 2 km square",()=>{
   const map=mapData;
   assert.ok(inside(map.parks.find(([n])=>n==="Westlake Park")[1],0,0));
