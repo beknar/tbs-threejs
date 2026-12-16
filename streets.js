@@ -1,4 +1,5 @@
 import * as T from "three";
+import { decor } from "./decor-materials.js";
 import { bounds } from "./buildings.js";
 import { stream } from "./city-plan.js";
 
@@ -39,7 +40,7 @@ export function streets(group,box,props,sites,plan) {
   const crowns=new T.InstancedMesh(new T.IcosahedronGeometry(1,1),
     new T.MeshStandardMaterial({flatShading:true,roughness:1}),capacity*7);
   const trunk=new T.InstancedMesh(new T.CylinderGeometry(.12,.22,1,8),
-    new T.MeshStandardMaterial({color:0x675344}),capacity);
+    decor(0x675344,"wood"),capacity);
   const pose=new T.Object3D();
   let trees=0;
   function tree(tx,tz,seed,grate=true) {

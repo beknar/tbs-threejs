@@ -1,4 +1,5 @@
 import { cities } from "./cities.js";
+import { cityStream } from "./city-stream.js";
 import { facadeLight, groundLight, groundUV } from "./lightmaps.js";
 import * as T from "three";
 import { brick, paint, tile } from "./finishes.js";
@@ -207,7 +208,8 @@ export async function mappedCity(scene,cityId){
     plane(rings,...args){cell(...rings[0][0]).plane(rings,...args)},
     ribbon(x,z,...args){cell(x,z).ribbon(x,z,...args)}
   };
-  const lights=streetPlan(data,ground,props,scene);
+  const staticScene=new T.Group();
+  const lights=streetPlan(data,ground,props,staticScene);
   const vehicles=seattleTraffic(scene,data,lights);
   const canvas=document.createElement("canvas");canvas.width=canvas.height=256;
   const brush=canvas.getContext("2d"),random=stream("Seattle pavement");
@@ -239,7 +241,7 @@ export async function mappedCity(scene,cityId){
   const pavementMaterial=lighting?.material(flat) ?? flat;
   for(const batch of pavement.values()){
     const streets=new T.Mesh(groundUV(batch.geometry(),plan.extent),pavementMaterial);
-    streets.receiveShadow=true;scene.add(streets);
+    streets.receiveShadow=true;staticScene.add(streets);
   }
   pavement.clear();
   // Convert one neighbourhood at a time to bound temporary memory and allow frustum culling.
@@ -263,26 +265,30 @@ export async function mappedCity(scene,cityId){
     batches.forEach((b,i)=>{
       if(!b.a.length)return;
       const mesh=new T.Mesh(b.geometry(),surface[i]);
-      mesh.receiveShadow=true;mesh.castShadow=i!==8;scene.add(mesh);
+      mesh.receiveShadow=true;mesh.castShadow=i!==8;staticScene.add(mesh);
     });
   }
-  const dynamic=[...vehicles.cars];
+  const streamArea=cityStream(scene,staticScene,sites);
+  const dynamic=[];
   const physics=collisions({sites:[]},dynamic,props);
   const active=new Set(),nearby=new Set();
   let ride=null,nearest=null,current=null;
   const contains=(s,p)=>Math.abs(s.x-p.x)<=s.w && Math.abs(s.z-p.z)<=s.d && inside(s.rings,p.x,p.z);
-  const locate=p=>sites.find(s=>s.door && contains(s,p));
+  const locate=p=>streamArea.local(p).find(s=>contains(s,p));
   const levelAt=(s,y)=>T.MathUtils.clamp(Math.floor((y+.12)/s.pitch),0,s.floors-1);
   function update(p,dt,use){
     nearest=null;let min=3.3;
-    dynamic.length=vehicles.cars.length;
+    dynamic.length=0;
+    dynamic.push(...vehicles.cars);
+    streamArea.update(p);
     if(ride){
       ride.t=Math.min(1,ride.t+dt/ride.duration);
       p.y=T.MathUtils.lerp(ride.from,ride.to,T.MathUtils.smoothstep(ride.t,0,1));
       if(ride.t===1)ride=null;
     }
     current=ride?.site??locate(p);
-    for(const s of sites){
+    // Include departing storefronts and interiors for one last disposal pass.
+    for(const s of new Set([...streamArea.local(p),...active,...nearby])){
       const g=s.doors[0];if(!g)continue;
       const dist=Math.hypot(p.x-g.px,p.z-g.pz);
       if(dist<min && p.y<2.5){nearest=s;min=dist}
@@ -327,7 +333,7 @@ export async function mappedCity(scene,cityId){
       if(!door.open || min>1.65)door.open=!door.open;
     }
   }
-  const manager={sites,update,
+  const manager={sites,update,localSites:streamArea.local,
     get riding(){return !!ride},
     reset(){ride=null;current=nearest=null},
     floor(p,support=p.y){

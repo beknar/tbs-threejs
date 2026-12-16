@@ -8,7 +8,7 @@ export function collisions(buildings, cars, props) {
   function visit(x1, z1, x2, z2, fn) {
     for (let x = cell(x1); x <= cell(x2); x++)
       for (let z = cell(z1); z <= cell(z2); z++)
-        if (fn(x * 100 + z)) return true;
+        if (fn(x * 10000 + z)) return true;
     return false;
   }
   for (const item of props) {

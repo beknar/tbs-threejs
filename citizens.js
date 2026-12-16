@@ -81,7 +81,7 @@ export function citizens(scene,world){
   }
   function update(p,dt){
     const keep=new Set();
-    for(const s of world.sites.sites){
+    for(const s of world.sites.localSites?.(p) ?? world.sites.sites){
       const distance=Math.hypot(Math.max(0,Math.abs(s.x-p.x)-s.w),
         Math.max(0,Math.abs(s.z-p.z)-s.d))+16;
       if(distance>52)continue;

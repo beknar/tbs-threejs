@@ -58,7 +58,9 @@ tile.onBeforeCompile = shader => {
 // Align UVs in building metres so adjacent floor plates share the same grout lines.
 export function surface(mesh, material) {
   const geo = (mesh.geometry = mesh.geometry.clone());
-  geo.userData.roomSurface = true;
+  // BufferGeometry.clone shares userData. Only this private copy may be
+  // transformed by wall batching or disposed when an interior unloads.
+  geo.userData = {...geo.userData,roomSurface:true};
   const { position, normal, uv } = geo.attributes;
   const colors = new T.BufferAttribute(new Float32Array(position.count * 3), 3);
   const point = new T.Vector3();
