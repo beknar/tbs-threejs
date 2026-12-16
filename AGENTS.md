@@ -19,6 +19,10 @@ Start with Soldier, Mage, Martial Artist or Medic. Mage and Martial Artist use p
 
 ## Development
 
+Lighting uses Three.js WebGPURenderer on secure origins with a native GPU adapter. Test the WebGL2 path with `?renderer=webgl` or a plain HTTP LAN URL. The GPU path uses a compute pass for automatic exposure. Keep foreground sights separate from the temporal history and the HUD outside the tone mapper.
+
+Rebuild static lightmaps from the repository root using Blender 5.1 with `--background --factory-startup --python-exit-code 1 --python bake-lightmaps.py`. Add `-- seattle` to bake a single city. Node and Python with Pillow must be on PATH. Regenerate after changing footprints, heights or map order. Commit the linear RGB PNGs under `public/lightmaps/`. Classic uses a ground bake, imported cities also use a wall atlas, and arbitrary procedural seeds use dynamic lighting. The Blender scene approximates buildings with vertical walls, including courtyard and tower edges. It excludes moving props, furniture and interiors.
+
 Seattle is available from the opening screen or `?city=seattle`. The checked-in
 `cities/seattle/map.json` is sufficient for offline builds. To intentionally
 refresh the map, install Shapely 2.1+ and pyproj and run `python import_seattle.py`.

@@ -73,7 +73,17 @@ export function sharedWallSpans(sites) {
 // Batch textured triangles per neighbourhood and material. World coordinates
 // stay in metres, including courtyard holes and concave footprint edges.
 export class Batch {
-  a=[]; uv=[]; colors=[];
+  a=[]; uv=[]; colors=[]; lightUV=[];
+  // Project split panels, door lintels and tower bands into the original edge.
+  wallPatch(index,atlas,x,z,u,v,base,top){
+    const dx=u-x,dz=v-z, k=3/(dx*dx+dz*dz);
+    const {width,height}=atlas.image, columns=width/4;
+    const left=index%columns*4+.5, bottom=Math.floor(index/columns)*4+.5;
+    this.patch=(px,y,pz)=>this.lightUV.push(
+      (left+((px-x)*dx+(pz-z)*dz)*k)/width,
+      (bottom+3*(y-base)/(top-base))/height
+    );
+  }
   point(x,y,z,u,v,color){
     this.a.push(x,y,z);this.uv.push(u,v);
     this.colors.push(color.r,color.g,color.b);
@@ -99,13 +109,16 @@ export class Batch {
   }
   wall(x,z,u,v,base,top,levels,hex,firstLevel=0){
     const color=new T.Color(hex), bays=Math.max(1,Math.round(Math.hypot(x-u,z-v)/3.3));
-    for(const [a,b] of [[0,0],[0,1],[1,0],[1,0],[0,1],[1,1]])
+    for(const [a,b] of [[0,0],[0,1],[1,0],[1,0],[0,1],[1,1]]){
       this.point(a?u:x,b?top:base,a?v:z,a*bays,firstLevel+b*levels,color);
+      this.patch?.(a?u:x,b?top:base,a?v:z);
+    }
   }
   geometry(){
     const geo=new T.BufferGeometry();
     geo.setAttribute("position",new T.Float32BufferAttribute(this.a,3));
     geo.setAttribute("uv",new T.Float32BufferAttribute(this.uv,2));
+    if(this.lightUV.length)geo.setAttribute("uv1",new T.Float32BufferAttribute(this.lightUV,2));
     geo.setAttribute("color",new T.Float32BufferAttribute(this.colors,3));
     geo.computeVertexNormals();
     return geo;
@@ -141,5 +154,5 @@ export function facadeMaterial(i){
   b.fillStyle="#18202777";b.fillRect(0,3,256,5);
   const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;
   map.wrapS=map.wrapT=T.RepeatWrapping;map.anisotropy=4;
-  return new T.MeshStandardMaterial({map,vertexColors:true,side:T.DoubleSide});
+  return new T.MeshStandardMaterial({map,vertexColors:true,side:T.DoubleSide,roughness:i===2 ? .23 : .58});
 }

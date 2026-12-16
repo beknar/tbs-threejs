@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const ip = "192.168.1.64";
 const root = fileURLToPath(new URL("./dist/", import.meta.url));
-const types = {js:"application/javascript", html:"text/html", jpg:"image/jpeg",
+const types = {js:"application/javascript", html:"text/html", jpg:"image/jpeg", png:"image/png",
   mp3:"audio/mpeg", wav:"audio/wav", glb:"model/gltf-binary", css:"text/css"};
 async function manifest() {
   const files = new Map();

@@ -17,7 +17,19 @@ import { normalizeSeed } from "./city-plan.js";
 const $ = (id) => document.getElementById(id);
 const scene = new T.Scene(),
   camera = new T.PerspectiveCamera(51, 1, 0.04, 230);
-const renderer = new T.WebGLRenderer({ antialias: true });
+let gpu, renderer;
+if (navigator.gpu && new URL(location.href).searchParams.get("renderer")!=="webgl") {
+  try {
+    gpu=await import("./gpu-lighting.js");
+    renderer=await gpu.createGPU();
+  } catch (error) {
+    console.warn("Using WebGL lighting",error);
+    gpu=null;
+  }
+}
+renderer ??= new T.WebGLRenderer({ antialias: true });
+renderer.toneMapping=T.ACESFilmicToneMapping;
+renderer.domElement.dataset.renderer=gpu?"webgpu":"webgl";
 document.body.append(renderer.domElement);
 const recordFrame = setupRecording(renderer.domElement);
 renderer.shadowMap.enabled = true;
@@ -31,9 +43,9 @@ function resize() {
 resize();
 window.onresize = resize;
 scene.background = new T.Color(0x95cfff);
-scene.fog = new T.FogExp2(0xc9def6, 0.008);
-scene.add(new T.HemisphereLight(0xf1f7ff, 0xbac4e0, 1.75));
-const sun = new T.DirectionalLight(0xfff3de, 2.45);
+scene.fog = new T.Fog(0xa6bfd9, 32, 228);
+scene.add(new T.HemisphereLight(0xe2efff, 0xc4b6a9, 1.32));
+const sun = new T.DirectionalLight(0xffefd6, 3.65);
 sun.position.set(12, 40, -22);
 sun.castShadow = true;
 Object.assign(sun.shadow.camera, {
@@ -63,7 +75,9 @@ function trackSun(position) {
   sun.position.copy(sun.target.position).add(sunOffset);
 }
 scene.add(sun);
-const moveClouds=skybox(scene,sun);
+const moveClouds=(gpu?.sky ?? skybox)(scene,sun);
+const lighting=gpu ?? await import("./webgl-lighting.js");
+const renderCity=lighting.pipeline(renderer,scene,camera);
 let classId = 0;
 const seedField=$("citySeed");
 const seed=normalizeSeed(new URL(location.href).searchParams.get("seed"));
@@ -92,7 +106,7 @@ for(const [id,{label,landmark,district,extent}] of Object.entries(cities)){
   $("cityList").append(link);
 }
 if(imported)$("roster").textContent="Loading "+cities[cityId].label+"…";
-const world = imported ? await (await import("./seattle.js")).mappedCity(scene,cityId) : city(scene,seed),
+const world = imported ? await (await import("./seattle.js")).mappedCity(scene,cityId) : await city(scene,seed),
   player = agent(),
   p = player.position;
 if(imported){
@@ -124,6 +138,7 @@ const battle = combat(scene, world, fx, p, camera, (amount,attacker) => {
   if (!hp) show("lost");
 });
 const sights = createSights(player.sights);
+gpu?.adaptMaterials(scene,player.sights);
 let aiming = false,
   walking = false,
   rightHeld = false,
@@ -897,9 +912,9 @@ function renderFrame(now) {
   view();
   if(state!=="select") hud();
   world.update(p);
-  renderer.render(scene, camera);
   const sightAlpha = T.MathUtils.smoothstep(focus, 0.55, 0.95);
-  sights.render(renderer, camera, state!=="select" && sightAlpha ? weapon : null, dt, walking, sightAlpha);
+  const sightWeapon=state!=="select" && sightAlpha ? weapon : null;
+  renderCity(dt,!!sightWeapon,()=>sights.render(renderer,camera,sightWeapon,dt,walking,sightAlpha));
   recordFrame(now);
 }
 

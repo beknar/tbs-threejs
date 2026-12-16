@@ -20,7 +20,14 @@ for(const mat of [stone,boards])mat.side=T.DoubleSide;
 
 // Only the occupied storey and nearby ground floors are resident.
 export function interior(scene,s,level){
-  const base=s.levels[level],h=s.pitch,group=new T.Group(),items=[],doors=[];
+  const base=s.levels[level],h=s.pitch,root=new T.Group(),items=[],doors=[];
+  let group=root;
+  const details=[];
+  function detailGroup(x,z){
+    group=new T.Group();
+    root.add(group);
+    details.push({x,z,group});
+  }
   const kind=level && s.type===2?0:s.type;
   const home=[1,8,9].includes(kind), dining=kind===2;
   const plan=new Batch();
@@ -127,7 +134,9 @@ export function interior(scene,s,level){
     const panel=block(wood,x-side*3.2,1.25,z,.09,2.39,1.6);
     doors.push({panel,hit:items.at(-1),x:panel.position.x,z});
     box(group,light,x,h-.15,z,2,.09,.54);
+    detailGroup(x,z);
     furnish(x,z,side,i);
+    group=root;
   }
   let lift;
   if(s.core){
@@ -165,6 +174,7 @@ export function interior(scene,s,level){
     if(spot)rack(...spot,0);
   }
   for(const [i,[x,z]] of (storey.fixtures??[]).entries()){
+    detailGroup(x,z);
     if([5,6,7,10].includes(kind))rack(x,z,i);
     else if(i===0)place("console",x,z,0,.91);
     else if(home)place(i%2?"coffee":"sofa",x,z,0,.8);
@@ -177,6 +187,7 @@ export function interior(scene,s,level){
       place("monitor",x,z,0,.55,.53);
     }
     box(group,light,x,h-.11,z,1.58,.06,.3);
+    group=root;
   }
   if(!s.core && s.floors>1){
     // Compact buildings use a floor selection landing instead of a full cab.
@@ -184,7 +195,11 @@ export function interior(scene,s,level){
     box(group,light,0,h-.15,0,1.4,.09,.54);
   }
   if(s.radius>4)box(group,yellow,0,h-.13,-3,.9,.12,.9);
-  return {items,level,group,lift,doors,dispose(){
+  return {items,level,group,lift,doors,showDetails(x,z){
+    // A single footprint can span several blocks. Keep the nearby windows
+    // furnished without drawing furniture on the far side in every pass.
+    for(const d of details)d.group.visible=(x-d.x)**2+(z-d.z)**2<52**2;
+  },dispose(){
     group.removeFromParent();
     floor.geometry.dispose();
     group.traverse(m=>{if(m.geometry?.userData.roomSurface)m.geometry.dispose()});
