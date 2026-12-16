@@ -1,4 +1,5 @@
 import { cities } from "./cities.js";
+import { facadeLight, groundLight, groundUV } from "./lightmaps.js";
 import * as T from "three";
 import { brick, paint, tile } from "./finishes.js";
 
@@ -88,13 +89,18 @@ function pitchedRoof(s,batch,h,color){
   face(a,b,r);face(c,d,l);face(b,c,r);face(d,a,l);
   if(inset<.5){face(a,r,l);face(c,l,r)}
 }
-function shell(s,facades,roofs,props,sharedWalls){
+function shell(s,facades,roofs,props,sharedWalls,atlas){
   const floors=s.tower?.start??s.floors,height=floors*s.pitch;
   const style=/brick/.test(s.material)?3:/glass/.test(s.material)?2:s.height>70?2:s.seed%5;
   const batch=facades[style], masonry=facades[5+style%3];
   const tint=/^#[0-9a-f]{6}$/i.test(s.color)?s.color:[0xf5f5f5,0xe3d5bc,0xbccdd3,0xe0ded9][s.seed%4];
   const g=s.doors[0];
   function sharedEdge(ring,i,x,z,u,v,len,a,base,top,finish){
+    if(atlas){
+      const index=ring.lightOffset+i;
+      finish.wallPatch(index,atlas,x,z,u,v,base,top);
+      masonry.wallPatch(index,atlas,x,z,u,v,base,top);
+    }
     const spans=sharedWalls.get(ring[i]);
     if(!spans)return false;
     // One opaque partition between buildings. Above the shorter roof keep
@@ -183,7 +189,9 @@ function storefront(scene,s){
 
 export async function mappedCity(scene,cityId){
   const maps=import.meta.glob("./cities/*/map.json",{query:"?raw",import:"default"});
-  const source=await maps["./cities/"+cityId+"/map.json"]();
+  const [source,lighting,atlas]=await Promise.all([
+    maps["./cities/"+cityId+"/map.json"](),groundLight(cityId,cities[cityId].extent),facadeLight(cityId)
+  ]);
   const {district,landmark}=cities[cityId];
   const data=JSON.parse(source),sites=data.sites,plan=mapPlan(data,cities[cityId]);
   const download=document.getElementById("mapData");
@@ -210,28 +218,40 @@ export async function mappedCity(scene,cityId){
   }
   const map=new T.CanvasTexture(canvas);
   map.wrapS=map.wrapT=T.RepeatWrapping;map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
-  const flat=new T.MeshStandardMaterial({map,vertexColors:true,side:T.DoubleSide});
+  const flat=new T.MeshStandardMaterial({map,vertexColors:true,side:T.DoubleSide,roughness:.68});
   const paving=document.createElement("canvas");paving.width=paving.height=256;
   const pen=paving.getContext("2d");
   pen.drawImage(canvas,0,0);pen.fillStyle="#888888";
   for(const i of [0,128]){pen.fillRect(i,0,2,256);pen.fillRect(0,i,256,2)}
-  const slabs=map.clone();slabs.source=new T.Source(paving);slabs.repeat.set(550,550);slabs.needsUpdate=true;
-  box(scene,new T.MeshStandardMaterial({map:slabs,color:0xb4b1aa}),0,-.055,0,2*plan.extent+50,.1,2*plan.extent+50);
+  const slabs=map.clone();slabs.source=new T.TextureSource(paving);slabs.repeat.set(550,550);slabs.needsUpdate=true;
+  const sidewalk=box(scene,new T.MeshStandardMaterial({map:slabs,color:0xb4b1aa}),0,-.055,0,2*plan.extent+50,.1,2*plan.extent+50);
+  lighting?.mesh(sidewalk);
   const materials=[brick,paint,tile].map(base=>{
     const mat=base.clone();mat.side=T.DoubleSide;return mat;
   });
   materials.push(new T.MeshStandardMaterial({color:0xaed0d9,side:T.DoubleSide,transparent:true,opacity:.19,depthWrite:false,roughness:.13}),
     new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true}));
   const surface=[...Array.from({length:5},(_,i)=>facadeMaterial(i)),...materials,flat];
+  for(const mat of surface.slice(0,8)){
+    mat.lightMap=atlas;
+    mat.lightMapIntensity=1.05;
+  }
+  const pavementMaterial=lighting?.material(flat) ?? flat;
   for(const batch of pavement.values()){
-    const streets=new T.Mesh(batch.geometry(),flat);
+    const streets=new T.Mesh(groundUV(batch.geometry(),plan.extent),pavementMaterial);
     streets.receiveShadow=true;scene.add(streets);
   }
   pavement.clear();
   // Convert one neighbourhood at a time to bound temporary memory and allow frustum culling.
   const blocks=new Map();
+  let nextPatch=0;
   for(const s of sites){
     prepare(s);
+    // Match Blender's source order before regrouping sites for frustum culling.
+    for(const ring of [...s.rings,...(s.tower?.rings??[])]){
+      ring.lightOffset=nextPatch;
+      nextPatch+=ring.length;
+    }
     const key=Math.floor(s.x/160)+","+Math.floor(s.z/160);
     if(!blocks.has(key))blocks.set(key,[]);
     blocks.get(key).push(s);
@@ -239,7 +259,7 @@ export async function mappedCity(scene,cityId){
   const sharedWalls=sharedWallSpans(sites);
   for(const block of blocks.values()){
     const batches=surface.map(()=>new Batch());
-    for(const s of block)shell(s,batches,batches[10],props,sharedWalls);
+    for(const s of block)shell(s,batches,batches[10],props,sharedWalls,atlas);
     batches.forEach((b,i)=>{
       if(!b.a.length)return;
       const mesh=new T.Mesh(b.geometry(),surface[i]);
@@ -281,6 +301,7 @@ export async function mappedCity(scene,cityId){
         s.room?.dispose();s.room=interior(scene,s,level);active.add(s);
       }
       const room=s.room,[x,z]=local(s,p);
+      room.showDetails(x,z);
       if(facadeDistance>6)continue;
       if(!room.lift && ride?.site===s){
         room.group.position.y=p.y-.07;
@@ -334,9 +355,23 @@ export async function mappedCity(scene,cityId){
       if(current)return current.name+" · "+(levelAt(current,p.y)+1)+" / "+current.floors;
       return (landmark && Math.hypot(p.x,p.z)<60 ? landmark : district).toUpperCase();
     }};
+  // Reuse the static map around the player. Replaying thousands of paths
+  // into the HUD every frame competes with the lighting passes on large maps.
+  const radarTile=document.createElement("canvas");
+  radarTile.width=radarTile.height=640;
+  let radarX=Infinity,radarZ=Infinity;
   return {plan,sites:manager,vehicles,...physics,update(){},
     radar(ctx,p){
-      ctx.save();ctx.scale(5,5);ctx.translate(-p.x,-p.z);plan.draw(ctx,5,false);
+      if(Math.max(Math.abs(p.x-radarX),Math.abs(p.z-radarZ))>16){
+        radarX=p.x;radarZ=p.z;
+        const pen=radarTile.getContext("2d");
+        pen.resetTransform();
+        pen.clearRect(0,0,640,640);
+        pen.setTransform(5,0,0,5,320-5*radarX,320-5*radarZ);
+        plan.draw(pen,5,false);
+      }
+      ctx.drawImage(radarTile,5*(radarX-p.x)-320,5*(radarZ-p.z)-320);
+      ctx.save();ctx.scale(5,5);ctx.translate(-p.x,-p.z);
       ctx.fillStyle="#68ffdb";
       for(const s of nearby)for(const g of s.doors)ctx.fillRect(g.px-1.35,g.pz-.9,2.7,1.8);
       ctx.restore();

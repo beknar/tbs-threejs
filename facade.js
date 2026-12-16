@@ -13,6 +13,7 @@ const variants = new Map();
 function cladding(base) {
   if (!variants.has(base)) {
     const material=base.clone();
+    material.userData.cladding=true;
     material.vertexColors=false;
     material.onBeforeCompile=shader=>{
       shader.vertexShader=shader.vertexShader.replace("#include <uv_vertex>",`

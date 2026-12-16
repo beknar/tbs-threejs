@@ -1,4 +1,6 @@
 import { streets } from "./streets.js";
+import { groundLight, groundUV } from "./lightmaps.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { cityPlan, stream } from "./city-plan.js";
 import { buildings } from "./buildings.js";
 import { traffic } from "./traffic.js";
@@ -80,16 +82,19 @@ function surface(glass,random) {
   map.anisotropy = 8;
   map.wrapS = map.wrapT = T.RepeatWrapping;
   if (!glass) map.repeat.set(6, 28);
-  return new T.MeshStandardMaterial({ map });
+  return new T.MeshStandardMaterial({ map, roughness:glass ? .24 : .69 });
 }
-export function city(scene,seed) {
+export async function city(scene,seed) {
   const plan=cityPlan(seed), {roads}=plan;
+  const lighting=await groundLight(plan.seed==="classic"?"classic":null,500);
   const random=stream(plan.seed+"/surfaces");
   const glass = surface(true,random),
     sidewalk = pavement(random),
     road = surface(false,random);
   road.map.repeat.set(165, 165);
-  box(scene, road, 0, -0.11, 0, 1100, 0.2, 1100).castShadow = false;
+  const asphalt=box(scene, road, 0, -0.11, 0, 1100, 0.2, 1100);
+  asphalt.castShadow=false;
+  lighting?.mesh(asphalt);
   const g = new T.Group(),
     sites = buildings(scene, box, plan, g),
     props = [],
@@ -129,6 +134,13 @@ export function city(scene,seed) {
     sets.get(o.material).push(o.matrix);
   }
   for (const [mat, transforms] of sets) {
+    if(mat===sidewalk && lighting){
+      const geometry=mergeGeometries(transforms.map(matrix=>cube.clone().applyMatrix4(matrix)));
+      const mesh=new T.Mesh(groundUV(geometry,500),lighting.material(mat));
+      mesh.receiveShadow=true;
+      scene.add(mesh);
+      continue;
+    }
     const m = new T.InstancedMesh(cube, mat, transforms.length);
     transforms.forEach((t, i) => m.setMatrixAt(i, t));
     m.castShadow = !mat.transparent;
