@@ -1,4 +1,7 @@
 import { merchandise } from "./merchandise.js";
+import { department } from "./department.js";
+import { decor } from "./decor-materials.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as T from "three";
 import { furniture } from "./kit.js";
 import { box } from "./art.js";
@@ -17,6 +20,30 @@ const light=new T.MeshBasicMaterial({color:0xffedbf});
 const yellow=new T.MeshStandardMaterial({color:0xd9ad67});
 const stone=tile.clone(),boards=wood.clone();
 for(const mat of [stone,boards])mat.side=T.DoubleSide;
+
+// Merge only static, individually UV-mapped wall sections in the same area.
+// The original collision boxes and sliding panels remain independent.
+function batchWalls(root,doors){
+  const movable=new Set(doors.map(d=>d.panel)), batches=new Map();
+  for(const mesh of root.children){
+    if(!mesh.geometry?.userData.roomSurface || movable.has(mesh))continue;
+    const key=[mesh.material.id,Math.floor(mesh.position.x/24),Math.floor(mesh.position.z/24)].join("/");
+    if(!batches.has(key))batches.set(key,[]);
+    batches.get(key).push(mesh);
+  }
+  for(const meshes of batches.values()){
+    if(meshes.length<2)continue;
+    const geometry=mergeGeometries(meshes.map(m=>{
+      m.updateMatrix();
+      return m.geometry.applyMatrix4(m.matrix);
+    }));
+    geometry.userData.roomSurface=true;
+    const merged=new T.Mesh(geometry,meshes[0].material);
+    merged.castShadow=merged.receiveShadow=true;
+    root.add(merged);
+    for(const m of meshes){root.remove(m);m.geometry.dispose()}
+  }
+}
 
 // Only the occupied storey and nearby ground floors are resident.
 export function interior(scene,s,level){
@@ -67,19 +94,25 @@ export function interior(scene,s,level){
     block(wood,x,.79,z,2.6,.12,1.22);
     block(0x31252a,x,.4,z,.6,.73,.61);
     for(const side of [-1,1]){
-      block(0x783935,x,.37,z+side*1.05,2.6,.6,.73);
-      block(0x783935,x,.94,z+side*1.4,2.6,.78,.14);
+      block(decor(0x783935,"cloth"),x,.37,z+side*1.05,2.6,.6,.73);
+      block(decor(0x783935,"cloth"),x,.94,z+side*1.4,2.6,.78,.14);
       for(const dx of [-.69,.69])box(group,0xf5eada,x+dx,.866,z+side*.29,.37,.025,.36);
     }
     box(group,light,x,h-.72,z,1.3,.25,.35);
+  }
+  let stock=s.seed+level*7;
+  function display(x,z,width,depth){
+    const rack=department(group,stock,x,.07,z,width,depth);
+    stock+=rack.children.length;
+    obstacle(x,1.11,z,width,2.08,depth);
   }
   function furnish(x,z,side,i){
     const style=(i+level+s.seed)%3;
     if(home && (kind!==1 || level)){
       block(wood,x,.32,z-1.5,2.25,.48,2.9);
-      block(0xf0e8d7,x,.65,z-1.5,2.22,.25,2.88);
-      block(0xffffee,x,.85,z-2.45,1.9,.18,.52);
-      block(0x335064,x,.81,z-.66,2.24,.08,1.12);
+      block(decor(0xf0e8d7,"cloth"),x,.65,z-1.5,2.22,.25,2.88);
+      block(decor(0xffffee,"cloth"),x,.85,z-2.45,1.9,.18,.52);
+      block(decor(0x335064,"cloth"),x,.81,z-.66,2.24,.08,1.12);
       place("sofa",x,z+2.3,Math.PI);
       place("coffee",x,z+.87);
     }else if(dining){
@@ -103,6 +136,7 @@ export function interior(scene,s,level){
     }else if([5,6,7,10].includes(kind)){
       for(const a of [-1,1]){
         const row=z+a*2;
+        if(kind===5){display(x,row,4.85,.86);continue}
         block(0x383c46,x,1.07,row,4.8,2,.36);
         for(let j=0;j<3;j++){
           block(wood,x,.31+j*.67,row,4.85,.07,.86);
@@ -138,6 +172,7 @@ export function interior(scene,s,level){
     furnish(x,z,side,i);
     group=root;
   }
+  batchWalls(root,doors);
   let lift;
   if(s.core){
     const [x,z]=s.core;
@@ -154,6 +189,7 @@ export function interior(scene,s,level){
     lift(0);
   }
   function rack(x,z,i){
+    if(kind===5){display(x,z,1.92,.92);return}
     block(wood,x,.9,z,1.84,1.62,.4);
     for(const [j,y] of [.4,1,1.6].entries()){
       block(0xc6a077,x,y,z,1.92,.09,.92);

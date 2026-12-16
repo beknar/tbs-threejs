@@ -1,4 +1,5 @@
 import { streets } from "./streets.js";
+import { decor } from "./decor-materials.js";
 import { groundLight, groundUV } from "./lightmaps.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { cityPlan, stream } from "./city-plan.js";
@@ -16,7 +17,7 @@ function part(parent, geo, color, x, y, z, w, h, d) {
       color,
       color.isMaterial
         ? color
-        : new T.MeshStandardMaterial({ color, roughness: 0.52 }),
+        : decor(color),
     );
   const o = new T.Mesh(geo, mats.get(color));
   o.position.set(x, y, z);

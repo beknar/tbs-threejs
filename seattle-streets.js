@@ -1,4 +1,5 @@
 import * as T from "three";
+import { decor } from "./decor-materials.js";
 import { vehicle } from "./kit.js";
 import { segments,solid,inside } from "./seattle-geometry.js";
 import { box } from "./art.js";
@@ -17,7 +18,7 @@ function plaza(scene,batch,props,ring,trees){
     box(scene,0x476246,x,.67,z,2.6,.23,2.42);
     props.push(solid(x,.4,z,2.8,.8,2.6,0,"planter"));
     const bx=x-Math.sign(x)*1.74;
-    for(const h of [.51,.79,1.03])box(scene,0x965833,bx+(h>.6?Math.sign(x)*.27:0),h,z,h>.6?.11:.65,.18,2.64);
+    for(const h of [.51,.79,1.03])box(scene,decor(0x965833,"wood"),bx+(h>.6?Math.sign(x)*.27:0),h,z,h>.6?.11:.65,.18,2.64);
     for(const a of [-1,1])box(scene,0x262e38,bx,.29,z+a,.45,.46,.13);
     props.push(solid(bx,.6,z,.68,1.14,2.65,0,"bench"));
   }
@@ -58,8 +59,8 @@ export function streetPlan(data,batch,props,scene){
       props.push(solid((x+u)/2,.45,(v+z)/2,len,1,.28,a,"quay"));
     },true);
   }
-  function instances(geometry,color,positions){
-    const material=new T.MeshStandardMaterial({color});
+  function instances(geometry,color,positions,farGeometry){
+    const material=color.isMaterial?color:decor(color);
     const cells=new Map();
     for(const pos of positions){
       const key=Math.floor(pos[0]/180)+","+Math.floor(pos[2]/180);
@@ -68,20 +69,22 @@ export function streetPlan(data,batch,props,scene){
     }
     for(const cell of cells.values()){
       const mesh=new T.InstancedMesh(geometry,material,cell.length);
+      if(farGeometry)mesh.userData.farGeometry=farGeometry;
       const transform=new T.Object3D();
       cell.forEach(([x,y,z,r,h],i)=>{
         transform.position.set(x,y,z);transform.scale.set(r,h,r);
         transform.rotation.y=i*2.4;transform.updateMatrix();mesh.setMatrixAt(i,transform.matrix);
       });
-      mesh.castShadow=mesh.receiveShadow=true;scene.add(mesh);
+      mesh.castShadow=mesh.receiveShadow=!material.isMeshBasicMaterial;scene.add(mesh);
     }
   }
-  instances(new T.CylinderGeometry(.1,.18,1,7),0x674d39,trees.map(([x,z])=>{
+  instances(new T.CylinderGeometry(.1,.18,1,7),decor(0x674d39,"wood"),trees.map(([x,z])=>{
     props.push(solid(x,1.8,z,.36,3.6,.36,0,"tree"));
     return [x,1.8,z,1,3.6];
-  }));
+  }),new T.CylinderGeometry(.1,.18,1,4));
   instances(new T.IcosahedronGeometry(1,1),0x417043,
-    trees.flatMap(([x,z],i)=>[[x,4.2,z,1.65+i%5*.16,2.15],[x+.8,5,z-.45,1.43,1.74]]));
+    trees.flatMap(([x,z],i)=>[[x,4.2,z,1.65+i%5*.16,2.15],[x+.8,5,z-.45,1.43,1.74]]),
+    new T.IcosahedronGeometry(1,0));
   const poles=[];
   for(const [width,path,,,kind] of roads) {
     if(kind==="service")continue;
@@ -93,11 +96,10 @@ export function streetPlan(data,batch,props,scene){
       }
     });
   }
-  instances(new T.CylinderGeometry(.06,.09,1,6),0x414750,poles);
+  instances(new T.CylinderGeometry(.06,.09,1,6),decor(0x414750,"metal"),poles,new T.CylinderGeometry(.06,.09,1,4));
   instances(new T.BoxGeometry(.42,.2,.91),0xe8e5d3,poles.map(([x,,z])=>[x,6,z,1,1]));
-  const lights=new T.InstancedMesh(new T.SphereGeometry(.27,8,6),new T.MeshBasicMaterial(),signals.length);
-  signals.forEach(([x,z],i)=>lights.setMatrixAt(i,new T.Matrix4().makeTranslation(x,5.65,z)));
-  scene.add(lights);
+  const lights=new T.MeshBasicMaterial();
+  instances(new T.SphereGeometry(.27,8,6),lights,signals.map(([x,z])=>[x,5.65,z,1,1]));
   return lights;
 }
 
@@ -119,33 +121,50 @@ export function seattleTraffic(scene,data,lights){
     const length=route.getLength();
     const count=Math.max(1,Math.round(length/160));
     for(let i=0;i<count;i++){
-      const model=vehicle(colors[cars.length%5]); scene.add(model);
+      const model=vehicle(colors[cars.length%5]);
       cars.push({model,route,stops,length,reverse:!oneway && i%2===1,oneway,
         t:(i+.37)*length/count,layer:"traffic",box:new T.Box3()});
     }
   }
   let last;
-  return {cars,update(dt,time,p,actors){
+  const localCars=[];
+  return {cars:localCars,update(dt,time,p,actors){
+    localCars.length=0;
     const stop=time%20>13;
     if(stop!==last){
-      data.signals.forEach((_,i)=>lights.setColorAt(i,stop?red:green));
-      lights.instanceColor.needsUpdate=true;last=stop;
+      lights.color.copy(stop?red:green);last=stop;
     }
     for(const car of cars){
       const {model,route,length,reverse,oneway,stops,box}=car;
       const direction=reverse?-1:1;
       const dist=reverse?length-car.t:car.t;
+      const stopped=stop && stops.some(d=>Math.abs(d+(reverse?14:0)-dist)<.65);
+      // Keep route progress and lights exact while skipping distant transforms.
+      if(car.skip>0 && car.t>9 && length-car.t>9 &&
+        (model.position.x-p.x)**2+(model.position.z-p.z)**2>180**2){
+        car.skip-=dt;
+        if(!stopped)car.t=(car.t+dt*8)%length;
+        continue;
+      }
       const pos=route.getPoint(dist/length);
+      if((pos.x-p.x)**2+(pos.z-p.z)**2>170**2){
+        model.removeFromParent();model.position.copy(pos);car.skip=1;
+        if(!stopped)car.t=(car.t+dt*8)%length;
+        continue;
+      }
+      car.skip=0;
       const tangent=route.getTangent(dist/length).multiplyScalar(direction);
       const offset=oneway ? .7 : 1.5;
       pos.x-=tangent.z*offset;pos.z+=tangent.x*offset;
       const close=q=>q.y<2 && Math.hypot(pos.x-q.x,pos.z-q.z)<5 &&
         (q.x-pos.x)*tangent.x+(q.z-pos.z)*tangent.z>0;
       if(!close(p) && !actors.some(a=>close(a.position)) &&
-        !(stop && stops.some(d=>Math.abs(d+(reverse?14:0)-dist)<.65)))
+        !stopped)
         car.t=(car.t+dt*8)%length;
       model.position.copy(pos);model.rotation.y=Math.atan2(tangent.x,tangent.z);
       model.visible=pos.distanceToSquared(p)<145**2;
+      if(!model.parent)scene.add(model);
+      localCars.push(car);
       box.min.set(pos.x-1-Math.abs(tangent.x)*1.35,0,pos.z-1-Math.abs(tangent.z)*1.35);
       box.max.set(2*pos.x-box.min.x,1.5,2*pos.z-box.min.z);
     }

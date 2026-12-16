@@ -189,7 +189,7 @@ export function buildings(scene, box, plan, facade) {
       interiors.traverse(o=>{
         if(o.isInstancedMesh) o.dispose();
         if (o.geometry?.userData.roomSurface) o.geometry.dispose();
-        if (o.geometry?.type==="PlaneGeometry" && o.material.map?.isCanvasTexture) {
+        if (o.geometry?.type==="PlaneGeometry" && !o.geometry.userData.shared && o.material.map?.isCanvasTexture) {
           o.geometry.dispose();o.material.map.dispose();o.material.dispose();
         }
       });

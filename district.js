@@ -1,4 +1,5 @@
 import * as T from "three";
+import { finish } from "./decor-materials.js";
 
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
@@ -24,6 +25,7 @@ await Promise.all(
       if (!mesh.isMesh) return;
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.material = new T.MeshStandardMaterial({
+        ...(mesh.geometry.attributes.uv && !towers.includes(key) ? finish(key==="bench"?"wood":"metal") : {}),
         color: colors[key] ?? 0x8296ab,
         metalness: 0.22,
         roughness: 0.51,

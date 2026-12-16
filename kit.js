@@ -1,4 +1,6 @@
 import * as T from "three";
+import { finish } from "./decor-materials.js";
+import { MeshoptSimplifier } from "three/addons/libs/meshopt_simplifier.module.js";
 import { localMedia } from "./media.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
@@ -91,6 +93,10 @@ await Promise.all(
         roughness: glass ? 0.23 : 0.56,
         side: name === "thug" ? T.DoubleSide : T.FrontSide,
       });
+      if(o.geometry.attributes.uv && (name in paint || name==="monitor" || name==="lift")){
+        const kind=["chair","sofa"].includes(name)?"cloth":name in paint?"wood":"metal";
+        Object.assign(o.material,finish(kind),{map:skins[key]??finish(kind).map});
+      }
       i++;
     });
     if (name === "lift") {
@@ -106,7 +112,34 @@ await Promise.all(
     assets[name] = root;
   }),
 );
+// Reuse vertex buffers and UVs. Only the distant index buffer changes.
+const distant={};
+if(MeshoptSimplifier.supported){
+  await MeshoptSimplifier.ready;
+  for(const name of [...Object.keys(paint),"plant","monitor"]){
+    const low=assets[name].clone();
+    let changed=false;
+    low.traverse(o=>{
+      const geo=o.geometry, pos=geo?.attributes.position;
+      if(!geo?.index || geo.index.count<3000 || !pos?.array || pos.isInterleavedBufferAttribute || !(pos.array instanceof Float32Array))return;
+      const [indices]=MeshoptSimplifier.simplify(geo.index.array,pos.array,3,3*Math.floor(geo.index.count/15),.003);
+      if(indices.length>=geo.index.count*.8 || !indices.length)return;
+      const reduced=new T.BufferGeometry();
+      for(const [key,value] of Object.entries(geo.attributes))reduced.setAttribute(key,value);
+      reduced.setIndex(new T.BufferAttribute(indices,1));
+      o.geometry=reduced;
+      changed=true;
+    });
+    if(changed)distant[name]=low;
+  }
+}
 export function furniture(name) {
+  if(distant[name]){
+    const lod=new T.LOD();
+    lod.addLevel(assets[name].clone(),0);
+    lod.addLevel(distant[name].clone(),22,.12);
+    return lod;
+  }
   const g = new T.Group();
   g.add(assets[name].clone());
   return g;

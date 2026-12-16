@@ -1,4 +1,6 @@
 import { merchandise } from "./merchandise.js";
+import { department } from "./department.js";
+import { decor } from "./decor-materials.js";
 import * as T from "three";
 
 import { furniture } from "./kit.js";
@@ -16,7 +18,7 @@ export function floorPlan(site, box, label) {
   }
   function block(mat,x,y,z,w,h,d) {
     const mesh = box(model,mat,x,y,z,w,h,d);
-    if (mat.isMaterial) surface(mesh,mat);
+    if (mat.userData?.meters) surface(mesh,mat);
     fixed(mesh);
   }
   function place(name,x,y,z,angle=0,scale=1) {
@@ -49,6 +51,7 @@ export function floorPlan(site, box, label) {
         entries.push({x,z,base,gap,index:model.children.length-1,
           box:new T.Box3().setFromObject(door)});
   }
+  let stock=site.seed;
   for (const base of levels) {
     const y=base+0.16;
     if(type===2){
@@ -70,9 +73,9 @@ export function floorPlan(site, box, label) {
         const cx=s*(w+8)/2;
         if (privateRooms && span>10) {
           block(wood,cx,y+0.2,z-3,2.4,0.4,2.9);
-          block(0xd2cbbb,cx,y+0.54,z-3,2.32,0.28,2.85);
-          block(0xf7f4e9,cx,y+0.76,z-4,1.9,0.17,0.52);
-          block(0x345562,cx,y+0.71,z-2.1,2.35,0.09,0.8);
+          block(decor(0xd2cbbb,"cloth"),cx,y+0.54,z-3,2.32,0.28,2.85);
+          block(decor(0xf7f4e9,"cloth"),cx,y+0.76,z-4,1.9,0.17,0.52);
+          block(decor(0x345562,"cloth"),cx,y+0.71,z-2.1,2.35,0.09,0.8);
           place("sofa",cx,y,z+3.5);
           place("coffee",cx,y,z+1.6);
           block(wood,s*9.4,y+1.17,z-4,1.1,2.34,2.3);
@@ -90,6 +93,12 @@ export function floorPlan(site, box, label) {
         } else if (shops) {
           for (let row=-span/2+3;row<span/2-1;row+=4) {
             if (Math.abs(row)<2) continue;
+            if(type===5){
+              const rack=department(model,stock,cx,y,z+row,5.6,.9);
+              stock+=rack.children.length;
+              fixed(rack);
+              continue;
+            }
             block(trim,cx,y+0.68,z+row,5.4,1.36,0.4);
             for (const [tier,h] of [0.42,0.9,1.38].entries()) {
               block(wood,cx,y+h,z+row,5.6,0.06,0.9);
