@@ -1,5 +1,6 @@
 import * as T from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { hasRetail, prop } from "./retail.js";
 import { decor } from "./decor-materials.js";
 
 const ranges=[
@@ -54,7 +55,16 @@ function bay(id){
         box(ivory,x,.84,0,.36,.055,.12,"cloth");
         part(new T.CylinderGeometry(.17,.065,.15,8),colors[2],x,.74,0,1,1,.36,"cloth");
       }
-      for(let j=0;j<4;j++)box(colors[(j+id)%6],x,.18+.108*j,0,.55,.105,.61,"cloth");
+      if(hasRetail() && id!==12){
+        // Only submit the high-poly folds at inspection distance.
+        const lod=new T.LOD(),detail=new T.Group();
+        prop(detail,side>0?"denim":"folded",0,0,0,0,1.2);
+        const bundle=new T.Mesh(cube,decor(side>0?ink:ivory,"cloth"));
+        bundle.scale.set(.4,side>0?.28:.16,.5);
+        bundle.position.y=bundle.scale.y/2;
+        lod.addLevel(detail,0);lod.addLevel(bundle,12,.15);
+        lod.position.set(x,.12,0);group.add(lod);
+      }else for(let j=0;j<4;j++)box(colors[(j+id)%6],x,.18+.108*j,0,.55,.105,.61,"cloth");
     }
     if(kids){
       box(steel,0,1.17,0,1.5,.03,.03,"metal");
@@ -124,6 +134,8 @@ function bay(id){
           loop(x,y+.315,0,.265,ink);
           box(c,x,y+.145,0,.396,.29,.22,"cloth");
           box(gold,x,y+.18,.12,.07,.066,.02,"metal");
+        }else if(hasRetail() && i===1 && j===1){
+          prop(group,"perfume",x,y,0,0,1.85);
         }else if(!i){
           box(c,x,y+.107,0,.345,.214,.08,"cloth");
           box(gold,x+.12,y+.12,.043,.09,.045,.01,"metal");
@@ -187,6 +199,8 @@ function bay(id){
           box(ink,x,y+.246,0,.144,.05,.12);
           part(oval,ink,x,y+.11,.12,.16,.16,.19);
           loop(x,y+.11,.194,.14,steel);
+        }else if(hasRetail() && i===1){
+          for(const dx of [-.092,.092])prop(group,"headphones",x+dx,y,0,0,2.8);
         }else if(i===2){
           loop(x,y+.20,0,.35,ink);
           for(const side of [-1,1])part(oval,colors[k+2],x+side*.14,y+.14,0,.135,.202,.165);

@@ -1,5 +1,6 @@
 import { merchandise } from "./merchandise.js";
 import { department } from "./department.js";
+import { checkout, diningSet, hasRetail, prop } from "./retail.js";
 import { decor } from "./decor-materials.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import * as T from "three";
@@ -85,10 +86,17 @@ export function interior(scene,s,level){
     const obj=furniture(name);
     obj.scale.setScalar(scale);obj.rotation.y=angle;
     obj.position.set(x,y,z);
+    fixed(obj);
+    group.add(obj);
+  }
+  function fixed(obj){
+    // Do not include the rotated building transform in a local obstacle.
+    const parent=obj.parent;
+    if(parent)parent.remove(obj);
     const b=new T.Box3().setFromObject(obj);
     const size=b.getSize(new T.Vector3()),mid=b.getCenter(new T.Vector3());
     obstacle(mid.x,mid.y,mid.z,size.x,size.y,size.z);
-    group.add(obj);
+    if(parent)parent.add(obj);
   }
   function booth(x,z) {
     block(wood,x,.79,z,2.6,.12,1.22);
@@ -118,10 +126,18 @@ export function interior(scene,s,level){
     }else if(dining){
       if(i===1){
         for(const a of [-1,1]){
+          if(hasRetail() && a===1){
+            fixed(prop(group,"sink",x,.07,z+2.5,Math.PI));
+            continue;
+          }
           block(0x687786,x, .55,z+2.5*a,5,1,1.07);
           block(0xb3c2c6,x,1.08,z+2.5*a,5.1,.08,1.15);
         }
         for(const k of [-1,0,1])box(group,0x21242a,x+k,1.14,z-2.5,.82,.05,.82);
+        if(hasRetail()){
+          fixed(prop(group,"coffeeMaker",x-1.94,1.12,z-2.5));
+          fixed(prop(group,"oven",x+1.94,1.12,z-2.5,0,.68));
+        }
         block(0x76818a,x,2.4,z-2.5,3.6,.5,1.16);
       }else if(i===2){
         block(wood,x,.5,z-2.7,3,.86,.62);
@@ -132,10 +148,18 @@ export function interior(scene,s,level){
           block(0xf1efee,x+dx,1,z-2.7,.84,.18,.56);
         }
         block(paint,x,1.2,z+1.9,.1,2.4,2.58);
+      }else if(hasRetail() && (i===0 || style!==2)){
+        diningSet(group,x,.07,z,style===1,fixed);
+        box(group,light,x,h-.72,z,1.3,.25,.35);
       }else booth(x,z);
     }else if([5,6,7,10].includes(kind)){
       for(const a of [-1,1]){
         const row=z+a*2;
+        if(hasRetail() && kind!==10 && i===0 && a===1){
+          fixed(checkout(group,x-.6,.07,row,Math.PI));
+          fixed(prop(group,"vending",x+1.55,.07,row,Math.PI));
+          continue;
+        }
         if(kind===5){display(x,row,4.85,.86);continue}
         block(0x383c46,x,1.07,row,4.8,2,.36);
         for(let j=0;j<3;j++){
@@ -189,7 +213,18 @@ export function interior(scene,s,level){
     lift(0);
   }
   function rack(x,z,i){
+    if(hasRetail() && i===1 && kind===5){
+      fixed(checkout(group,x,.07,z,0,true));
+      return;
+    }
     if(kind===5){display(x,z,1.92,.92);return}
+    if(hasRetail() && i===0 && (kind===6 || kind===7)){
+      // Compact stores retain a full row of merchandise on the checkout.
+      const counter=checkout(group,x,.07,z,0,true);
+      merchandise(counter,kind,s.seed,-.56,1.099,0,.92,.72).scale.x=.59;
+      fixed(counter);
+      return;
+    }
     block(wood,x,.9,z,1.84,1.62,.4);
     for(const [j,y] of [.4,1,1.6].entries()){
       block(0xc6a077,x,y,z,1.92,.09,.92);
@@ -212,9 +247,13 @@ export function interior(scene,s,level){
   for(const [i,[x,z]] of (storey.fixtures??[]).entries()){
     detailGroup(x,z);
     if([5,6,7,10].includes(kind))rack(x,z,i);
-    else if(i===0)place("console",x,z,0,.91);
+    else if(i===0 && !dining)place("console",x,z,0,.91);
     else if(home)place(i%2?"coffee":"sofa",x,z,0,.8);
-    else if(dining){
+    else if(dining && hasRetail() && i===0){
+      const bar=checkout(group,x,.07,z,0,true);
+      prop(bar,"coffeeMaker",-.52,1.099,0,0,.8);
+      fixed(bar);
+    }else if(dining){
       block(wood,x,.54,z,1.8,.96,.86);
       block(0xcdbea3,x,1.06,z,1.96,.09,1);
       place("plant",x+.53,z,0,.38,1.11);

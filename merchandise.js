@@ -94,4 +94,5 @@ export function merchandise(group,type,seed,x,y,z,width,depth){
   mesh.position.set(x,y,z);
   mesh.receiveShadow=true;
   group.add(mesh);
+  return mesh;
 }

@@ -1,4 +1,5 @@
 import * as T from "three";
+import { checkout, diningSet, hasRetail, prop } from "./retail.js";
 import { surface, wood } from "./finishes.js";
 
 const porcelain = new T.MeshStandardMaterial({color:0xf4f1e6,roughness:0.24});
@@ -12,7 +13,7 @@ const cube = new T.BoxGeometry();
 const cylinder = new T.CylinderGeometry(1,1,1,20);
 const rim = new T.TorusGeometry(1,.16,8,24).rotateX(Math.PI/2);
 
-export function restaurant({w,d,seed,doors},base,{model,box,block,wall,place,doorway,label}) {
+export function restaurant({w,d,seed,doors},base,{model,box,block,wall,place,doorway,label,fixed}) {
   const y=base+.16, face=doors[0].face;
   const fabric=upholstery[seed%3];
   const accent=fabric.color.getHex();
@@ -31,7 +32,8 @@ export function restaurant({w,d,seed,doors},base,{model,box,block,wall,place,doo
   }
   const detail=(mat,x,h,z,sx,sy,sz)=>box(model,mat,x,y+h,z,sx,sy,sz);
   // The central spine stays public, including both exits and the lift.
-  place("reception",3.8,y,face*(d-3),face*Math.PI/2);
+  if(hasRetail())fixed(checkout(model,3.8,y,face*(d-3),face>0?0:Math.PI));
+  else place("reception",3.8,y,face*(d-3),face*Math.PI/2);
   label(base?"UPSTAIRS DINING":"HOST   /   CHECK IN",3.8,y+2.5,face*(d-3),face<0?Math.PI:0);
   place("sofa",-3.6,y,face*(d-1.4),face>0?Math.PI:0);
   place("coffee",-3.6,y,face*(d-3));
@@ -45,6 +47,12 @@ export function restaurant({w,d,seed,doors},base,{model,box,block,wall,place,doo
   for(let i=0;i<columns;i++) {
     const x=8+(w-8.4)*(i+.5)/columns;
     for(const z of [-d+3.4,-4,4,d-3.4]) {
+      if(hasRetail() && z!==-4){
+        diningSet(model,x,y,z,z===4,fixed);
+        round(steel,x,2.94,z,.022,1.46);
+        round(warm,x,2.2,z,.34,.22);
+        continue;
+      }
       block(wood,x,y+.76,z,2.46,.1,1.2);
       item(cube,linen,x,.82,z,.46,.02,1.22);
       for(const side of [-1,1]){
@@ -95,6 +103,10 @@ export function restaurant({w,d,seed,doors},base,{model,box,block,wall,place,doo
   const end=-w+1.1;
   block(0x626c71,end,y+.48,-d/2,1.05,.96,d-2.4);
   detail(steel,end,1,-d/2,1.14,.08,d-2.4);
+  if(hasRetail()){
+    fixed(prop(model,"coffeeMaker",end,y+1.04,-2.2,Math.PI/2));
+    fixed(prop(model,"oven",end,y+1.04,-7.7,Math.PI/2,.68));
+  }
   for(const z of [-4,-5,-6]){
     detail(0x262b30,end,1.065,z,.9,.05,.96);
     for(const side of [-1,1]) round(steel,end+.23*side,1.1,z,.17,.035);

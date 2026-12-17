@@ -1,5 +1,6 @@
 import { merchandise } from "./merchandise.js";
 import { department } from "./department.js";
+import { checkout, hasRetail } from "./retail.js";
 import { decor } from "./decor-materials.js";
 import * as T from "three";
 
@@ -55,7 +56,7 @@ export function floorPlan(site, box, label) {
   for (const base of levels) {
     const y=base+0.16;
     if(type===2){
-      restaurant(site,base,{model,box,block,wall,place,doorway,label});
+      restaurant(site,base,{model,box,block,wall,place,doorway,label,fixed});
       continue;
     }
     const privateRooms = suites && (base>0 || type!==1);
@@ -105,7 +106,7 @@ export function floorPlan(site, box, label) {
               merchandise(model,type,site.seed+base+tier+Math.round(row),cx,y+h+.03,z+row,5.6,.9);
             }
           }
-          place("reception",s*10,y,z+3.5,Math.PI/2);
+          if(!hasRetail())place("reception",s*10,y,z+3.5,Math.PI/2);
         } else if (type===0 && i===1) {
           for (const dz of [0]) {
             place("table",cx,y,z+dz);
@@ -126,8 +127,11 @@ export function floorPlan(site, box, label) {
         }
       }
     }
+    // Keep the checkout in the lobby, outside the shelf rows and door swings.
+    const retail=shops && type!==10 && hasRetail();
+    if(retail)fixed(checkout(model,-4,y,d-4,Math.PI));
     if (!base) {
-      place("reception",-4,y,d-4,Math.PI/2);
+      if(!retail)place("reception",-4,y,d-4,Math.PI/2);
       place("console",4,y,d-1.1,Math.PI);
     }
   }
