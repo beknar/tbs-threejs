@@ -1,4 +1,5 @@
 import * as T from "three";
+import { installRetail } from "./retail.js";
 import { finish } from "./decor-materials.js";
 import { MeshoptSimplifier } from "three/addons/libs/meshopt_simplifier.module.js";
 import { localMedia } from "./media.js";
@@ -6,6 +7,10 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 const gltf = new GLTFLoader(),
   textures = new T.TextureLoader();
+const retailURL=localMedia("retail.glb");
+const retailReady=retailURL && gltf.loadAsync(retailURL)
+  .then(asset=>installRetail(asset.scene))
+  .catch(error=>console.warn("Using standard store interiors",error));
 const paint = {
   desk: 0xb67d4e,
   chair: 0x233849,
@@ -144,6 +149,7 @@ export function furniture(name) {
   g.add(assets[name].clone());
   return g;
 }
+await retailReady;
 assets.console=(await gltf.loadAsync("/console.glb")).scene;
 export function sidearm() {
   return assets.pistol;
